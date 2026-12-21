@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>个人理财投资助手</title>
+<link rel="icon" href="data:,">
 <style>
 :root{
   --bg:#f6f7f9; --card:#ffffff; --ink:#1f2329; --sub:#6b7280; --line:#e5e7eb;
@@ -166,6 +167,8 @@ input.inp-overridden{background:#fff7ed;border-color:#fdba74;color:var(--ink)}
 .paytbl td.num .up{color:var(--red)} .paytbl td.num .down{color:var(--green)}
 
 /* ===== v1.4.1 持仓台账 ===== */
+#ledgerTable,#payMonths,#marketNow{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.f{min-width:0}
 .ledger{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px}
 .ledger th{font-size:11px;font-weight:600;color:var(--sub);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;background:#fafbfc}
 .ledger td{padding:6px 8px;border-bottom:1px solid #f1f3f5;vertical-align:middle}
@@ -1290,8 +1293,10 @@ function newTradeDelta(market){
 }
 
 function compute(i){
-  if([i.F5,i.F6,i.D23,i.D24,i.D25,i.D26].some(x=>x==null)) return null;
+  if([i.F5,i.F6,i.D23,i.D24,i.D25,i.D26].some(x=>x==null) || !(i.F5 > 0) || !(i.F6 > 0)) return null;
   const z = (x,d=0)=>x==null?d:x;
+  const safeDiv = (a, b, zeroVal = 0) => (b && isFinite(b)) ? a / b : zeroVal;
+  const ratioCheck = (num, den) => den > 0 ? num / den : (num === 0 ? 1 : 0);
   const c = {};
   c.D27 = i.D23/i.F5;            c.D28 = i.D25*i.F6;
   c.C29 = i.D24/i.F5;            c.C30 = i.D26*i.F6;
@@ -1313,7 +1318,7 @@ function compute(i){
   c.F16 = z(i.I30); c.F17 = z(i.I31)+z(i.I38);
   c.B35 = c.C21+c.C29+c.C30+c.B31; c.F18 = c.B35;
   c.H35 = z(i.I36)+z(i.I37)+z(i.I38);
-  c.E13=c.F13/c.E11; c.E14=c.F14/c.E11; c.E15=c.F15/c.E11; c.E16=c.F16/c.E11; c.E17=c.F17/c.E11; c.E18=c.F18/c.E11;
+  c.E13=safeDiv(c.F13,c.E11); c.E14=safeDiv(c.F14,c.E11); c.E15=safeDiv(c.F15,c.E11); c.E16=safeDiv(c.F16,c.E11); c.E17=safeDiv(c.F17,c.E11); c.E18=safeDiv(c.F18,c.E11);
   c.F19 = c.E13+c.E14+c.E15+c.E16+c.E17+c.E18;
   c.J6 = Math.round(z(i.I6)/(7.84/6.8)*100)/100;   // 固定换算冻结
   c.J7 = Math.round(z(i.I7)*6.8*100)/100;          // 固定换算冻结
@@ -1322,10 +1327,10 @@ function compute(i){
   c.C5 = c.B6*i.F5;              c.C6 = c.B6/i.F6;
   c.E24 = i.D23+i.D24;           c.E26 = i.D25+i.D26;
   c.F20 = c.B20-S.B20; c.F24 = c.E24-S.E24; c.F26 = c.E26-S.E26; c.F32 = z(i.D32)-S.D32;
-  c.B36 = c.B35/c.B19; c.D36 = c.C21+c.C32;
+  c.B36 = safeDiv(c.B35,c.B19); c.D36 = c.C21+c.C32;
   c.B37 = 0.15*c.B19; c.B38 = 0.2*c.B19; c.B39 = 0.25*c.B19; c.D38 = c.B35-c.B38;
-  c.I32 = (z(i.I22)+(z(i.I24)+z(i.I25)+z(i.I26)+z(i.I27)+z(i.I28)+z(i.I30)+z(i.I31)))/z(i.H21);
-  c.I39 = (c.H35+z(i.I34))/z(i.H33);
+  c.I32 = ratioCheck(z(i.I22)+(z(i.I24)+z(i.I25)+z(i.I26)+z(i.I27)+z(i.I28)+z(i.I30)+z(i.I31)), z(i.H21));
+  c.I39 = ratioCheck(c.H35+z(i.I34), z(i.H33));
   c.L30 = c.B25-S.B25; c.L31 = c.B28-S.B28; c.L32 = c.K5; c.L33 = z(i.H33)-S.H33;
   c.L29 = c.L30+c.L31+c.L32+c.L33;
   c.L28 = c.B9-c.L29;   // 新口径：B9−L29（负=本期消费|L28|；正=结余/工资入账）
@@ -1343,7 +1348,7 @@ function compute(i){
     {k:"总校验 F19 − 1", v:c.F19-1, tol:0.005, hard:true},
     {k:"支付宝校验 I32 − 1", v:c.I32-1, tol:0.02, hard:true},
     {k:"广发校验 I39 − 1", v:c.I39-1, tol:0.02, hard:true},
-    {k:"汇率交叉 |F5×F6−F7|/F7", v:Math.abs(i.F5*i.F6-i.F7)/i.F7, tol:0.01, hard:false},
+    {k:"汇率交叉 |F5×F6−F7|/F7", v:(i.F7 > 0 ? Math.abs(i.F5*i.F6-i.F7)/i.F7 : 0), tol:0.01, hard:false},
     {k:"港股市值校验", v: hsbcHk>0 ? Math.abs(hkMv-hsbcHk)/hsbcHk : 0, tol:0.05, hard:false,
       info:`行情Σ ${fmt(hkMv)} vs 手填 ${fmt(hsbcHk)} HKD${addTxt(dHk,"HKD")}`},
     {k:"美股市值校验", v: tdUs>0 ? Math.abs(usMv-tdUs)/tdUs : 0, tol:0.05, hard:false,
