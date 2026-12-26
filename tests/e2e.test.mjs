@@ -156,21 +156,68 @@ test("个人理财投资助手 端到端交互与核心计算验证", async t =>
       trigger.click();
       const opened = document.getElementById("histModal").classList.contains("show");
       const focusedClose = document.activeElement && document.activeElement.id === "btnHistClose";
+      // data.js 的 EVENTS 为空，注入 3 条历史事件（其中一条标签带 XSS 载荷），确保键盘断言真正执行
+      const evs = window.__HJM_V141__.EVENTS;
+      evs.splice(0, evs.length,
+        { serial: 46001, n: 1, date: "2026-12-01", label: "第一次", recorded_at: "2026-12-01 10:00", total: 100000, net: 90000, delta: 100, consume: 0, inv_change: 0, source: "e2e", run_id: "r1" },
+        { serial: 46002, n: 2, date: "2026-12-08", label: '<img src=x onerror="window.__XSS_HIST__=1">', recorded_at: "2026-12-08 10:00", total: 110000, net: 95000, delta: 200, consume: 0, inv_change: 0, source: "e2e", run_id: "r2" },
+        { serial: 46003, n: 3, date: "2026-12-15", label: "第三次", recorded_at: "2026-12-15 10:00", total: 120000, net: 99000, delta: 300, consume: 0, inv_change: 0, source: "e2e", run_id: "r3" },
+      );
+      trigger.focus();
+      trigger.click(); // 重新渲染注入后的列表（焦点仍在触发按钮，便于验证关闭后的焦点回退）
       const tabs = [...document.querySelectorAll("#histRail .hm-ev")];
-      let navChanged = true;
-      if (tabs.length >= 2) {
-        const beforeS = tabs.find(x => x.classList.contains("on"))?.dataset.s;
+      const tabCount = tabs.length;
+      const railOrder = tabs.map(x => x.dataset.s);
+      const state = () => {
+        const on = document.querySelector("#histRail .hm-ev.on");
+        const ae = document.activeElement;
+        return { on: on ? on.dataset.s : null, focus: ae && ae.classList && ae.classList.contains("hm-ev") ? ae.dataset.s : (ae ? ae.id : null),
+          selectedCount: document.querySelectorAll('#histRail .hm-ev[aria-selected="true"]').length };
+      };
+      const press = key => {
+        const ae = document.activeElement;
+        ae.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        return state();
+      };
+      const steps = {};
+      if (tabCount >= 2) {
         tabs[0].focus();
-        tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-        const afterS = document.querySelector("#histRail .hm-ev.on")?.dataset.s;
-        navChanged = beforeS !== afterS;
+        steps.start = state();
+        steps.down1 = press("ArrowDown");
+        steps.down2 = press("ArrowDown");
+        steps.downWrap = press("ArrowDown");
+        steps.upWrap = press("ArrowUp");
+        steps.home = press("Home");
+        steps.end = press("End");
+        steps.up1 = press("ArrowUp");
       }
+      const histImgs = document.querySelectorAll("#histRail img, #histDetail img").length;
+      const histXss = window.__XSS_HIST__ || null;
+      const evilLabelShown = document.getElementById("histRail").textContent.includes('<img src=x onerror="window.__XSS_HIST__=1">');
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       const closed = !document.getElementById("histModal").classList.contains("show");
       const restored = document.activeElement && document.activeElement.id === "btnHist";
-      return { opened, focusedClose, navChanged, closed, restored };
+      evs.splice(0, evs.length);
+      return { opened, focusedClose, tabCount, railOrder, steps, histImgs, histXss, evilLabelShown, closed, restored };
     })()`);
-    assert.deepEqual(histRes, { opened: true, focusedClose: true, navChanged: true, closed: true, restored: true });
+    assert.equal(histRes.opened, true);
+    assert.equal(histRes.focusedClose, true);
+    assert.equal(histRes.tabCount, 3, "注入的 3 条历史事件应渲染为 3 个 tab");
+    assert.deepEqual(histRes.railOrder, ["46003", "46002", "46001"]);
+    const st = (on) => ({ on, focus: on, selectedCount: 1 });
+    assert.deepEqual(histRes.steps.start, st("46003"));
+    assert.deepEqual(histRes.steps.down1, st("46002"), "ArrowDown 应切到下一项并保住焦点");
+    assert.deepEqual(histRes.steps.down2, st("46001"), "ArrowDown 应切到下一项并保住焦点");
+    assert.deepEqual(histRes.steps.downWrap, st("46003"), "ArrowDown 在末项应循环回首项");
+    assert.deepEqual(histRes.steps.upWrap, st("46001"), "ArrowUp 在首项应循环到末项");
+    assert.deepEqual(histRes.steps.home, st("46003"), "Home 应回到首项");
+    assert.deepEqual(histRes.steps.end, st("46001"), "End 应跳到末项");
+    assert.deepEqual(histRes.steps.up1, st("46002"), "ArrowUp 应切到上一项并保住焦点");
+    assert.equal(histRes.histImgs, 0, "历史标签中的 XSS 载荷不得生成 img 节点");
+    assert.equal(histRes.histXss, null);
+    assert.equal(histRes.evilLabelShown, true, "恶意标签应以纯文本显示");
+    assert.equal(histRes.closed, true);
+    assert.equal(histRes.restored, true, "Escape 关闭后焦点应回到触发按钮");
 
     const helpRes = await browser.evalJs(`(() => {
       const trigger = document.getElementById("btnHelpDash");
@@ -325,6 +372,55 @@ test("个人理财投资助手 端到端交互与核心计算验证", async t =>
     await browser.evalJs("localStorage.clear()");
   });
 
+  await t.test("6b. 代持标注 refreshNaNote 行情时间 XSS 防护 + 动态 span.link 键盘可聚焦", async () => {
+    await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await browser.cdp("Page.reload");
+    await delay(500);
+    const na = await browser.evalJs(`(() => {
+      applyQuotes({
+        hk02526: { name: "德适-B", price: 12.5, time: '<img src=x onerror="window.__XSS_NA__=1">' },
+        usSGOV: { name: "SGOV", price: 100.4, time: '<img src=x onerror="window.__XSS_NA__=2">' },
+      });
+      refreshNaNote();
+      const el = document.getElementById("naNote");
+      return {
+        imgs: el.querySelectorAll("img").length,
+        xss: window.__XSS_NA__ || null,
+        text: el.textContent,
+      };
+    })()`);
+    assert.equal(na.imgs, 0, "行情时间中的 XSS 载荷不得生成 img 节点");
+    assert.equal(na.xss, null, "行情时间中的 XSS 载荷不得执行");
+    assert.ok(na.text.includes('报价时间 <img src=x onerror="window.__XSS_NA__=1">。'), "德适报价时间应以纯文本显示");
+    assert.ok(na.text.includes('报价时间 <img src=x onerror="window.__XSS_NA__=2">。'), "SGOV 报价时间应以纯文本显示");
+
+    const links = await browser.evalJs(`(() => {
+      document.getElementById("btnStart").click();
+      const inp = document.querySelector("input.ledgerSh");
+      inp.value = String(Number(inp.value || 0) + 1);
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+      const clear = document.getElementById("clearOvr");
+      const clearInfo = clear ? { role: clear.getAttribute("role"), tabindex: clear.getAttribute("tabindex") } : null;
+      let clearFocusable = false, clearActivated = false;
+      if (clear) {
+        clear.focus();
+        clearFocusable = document.activeElement === clear;
+        clear.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        clearActivated = !document.getElementById("clearOvr");
+      }
+      const missing = [...document.querySelectorAll("span.link")].filter(e => e.getAttribute("tabindex") !== "0" || e.getAttribute("role") !== "button").map(e => e.id || e.className);
+      return { clearInfo, clearFocusable, clearActivated, missing, hint: document.getElementById("confirmHint").innerHTML };
+    })()`);
+    assert.deepEqual(links.clearInfo, { role: "button", tabindex: "0" }, "动态生成的 #clearOvr 应可键盘聚焦");
+    assert.equal(links.clearFocusable, true);
+    assert.equal(links.clearActivated, true, "Enter 应触发 #clearOvr 清除覆盖");
+    assert.deepEqual(links.missing, [], "页面上所有 span.link 都应可键盘聚焦");
+    const srcHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+    const gi = srcHtml.indexOf('id="gotoAck"');
+    const gotoTpl = gi < 0 ? "" : srcHtml.slice(gi, srcHtml.indexOf(">", gi) + 1);
+    assert.match(gotoTpl, /role="button"/, "动态生成的 #gotoAck 模板应带 role=button");
+    assert.match(gotoTpl, /tabindex="0"/, "动态生成的 #gotoAck 模板应带 tabindex=0");
+  });
   await t.test("7. 移动端 390x844 视口在总览与记账向导下均无横向溢出", async () => {
     await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
     await browser.cdp("Page.reload");

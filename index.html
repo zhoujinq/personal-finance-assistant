@@ -1555,25 +1555,26 @@ function refreshNaNote(){
   const naAmt = price != null ? price * NA_SHARES : null;
   const own = (isFinite(o3) && naAmt != null) ? o3 - naAmt : null;
   const fmt = n => n.toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
-  let s = "⚠ 代持标注：" + NA_SHARES + " 股德适-B 不属于本人，";
+  // 所有动态字段（行情价格/时间可能来自外部接口或被污染的缓存）拼入 innerHTML 前一律 escapeHtml
+  let s = "⚠ 代持标注：" + escapeHtml(NA_SHARES) + " 股德适-B 不属于本人，";
   if(price != null){
-    s += "按实时价 HKD " + price + " 计 = <b>HKD " + fmt(naAmt) + "</b>，应从汇丰市值中剔除。" ;
-    if(own != null) s += "按实时价重算后自有港股市值 <b>HKD " + fmt(own) + "</b>（" + fmt(o3) + " − " + fmt(naAmt) + "）。";
+    s += "按实时价 HKD " + escapeHtml(price) + " 计 = <b>HKD " + escapeHtml(fmt(naAmt)) + "</b>，应从汇丰市值中剔除。" ;
+    if(own != null) s += "按实时价重算后自有港股市值 <b>HKD " + escapeHtml(fmt(own)) + "</b>（" + escapeHtml(fmt(o3)) + " − " + escapeHtml(fmt(naAmt)) + "）。";
   }else{
     s += "但行情未获取，暂无法折算——请先点「获取实时行情」。";
   }
-  if(q && q.time) s += " 报价时间 " + q.time + "。";
+  if(q && q.time) s += " 报价时间 " + escapeHtml(q.time) + "。";
   // v1.4.0：美股侧 SGOV 标注——汇丰 App 的「美股市值」隐含已减去 SGOV，股数/价格错了系统会扣错，故显式提示
   const sq = sgovQuote(), smv = sgovMv();
   s += "<div style='margin-top:5px;border-top:1px dashed #e8c98a;padding-top:5px'>💵 <b>SGOV 标注（美股侧）：</b>";
   if(sq){
-    s += "<b>" + SGOV_SHARES + " 股</b> SGOV，实时价 <b>$" + sq.price + "</b> × " + SGOV_SHARES
-       + " = <b>$" + fmt(smv) + "</b>，已从美股市值中剔除（D25 −" + fmt(smv) + "、D26 +" + fmt(smv) + "）。";
-    if(sq.time) s += " 报价时间 " + sq.time + "。";
+    s += "<b>" + escapeHtml(SGOV_SHARES) + " 股</b> SGOV，实时价 <b>$" + escapeHtml(sq.price) + "</b> × " + escapeHtml(SGOV_SHARES)
+       + " = <b>$" + escapeHtml(fmt(smv)) + "</b>，已从美股市值中剔除（D25 −" + escapeHtml(fmt(smv)) + "、D26 +" + escapeHtml(fmt(smv)) + "）。";
+    if(sq.time) s += " 报价时间 " + escapeHtml(sq.time) + "。";
   }else{
-    s += "行情未获取，暂按 <b>$" + fmt(SGOV_MV_FALLBACK) + "</b> 计（" + SGOV_SHARES + " 股 × 约 $100.5）。";
+    s += "行情未获取，暂按 <b>$" + escapeHtml(fmt(SGOV_MV_FALLBACK)) + "</b> 计（" + escapeHtml(SGOV_SHARES) + " 股 × 约 $100.5）。";
   }
-  s += " 若汇丰 App 里 SGOV 股数已变动，请同步修改（当前 " + SGOV_SHARES + " 股），否则系统扣减会与实际不符。</div>";
+  s += " 若汇丰 App 里 SGOV 股数已变动，请同步修改（当前 " + escapeHtml(SGOV_SHARES) + " 股），否则系统扣减会与实际不符。</div>";
   el.innerHTML = s;
   el.style.display = "block";                         // 注意：CSS 里默认 display:none，必须显式设 block（设空串只会退回 CSS 的 none）
 }
@@ -1973,7 +1974,7 @@ function updateConfirm(c){
     } else if(!tradeOk){
       $("confirmHint").innerHTML = '存在无效或重复的交易（见交易区提示）';
     } else if(needAck){
-      $("confirmHint").innerHTML = '行情需人工确认 → <span class="link" id="gotoAck">点此去勾选行情确认框</span>';
+      $("confirmHint").innerHTML = '行情需人工确认 → <span class="link" id="gotoAck" role="button" tabindex="0">点此去勾选行情确认框</span>';
     }
   }
 }
@@ -2281,7 +2282,7 @@ function renderLedger(){
     ovr.className = "hint";
     ovr.style.cssText = "margin-top:6px;color:#b45309";
     ovr.innerHTML = `已手工覆盖 <b>${nOvr}</b> 项股数（相当于改基线，标橙留痕）。
-      <span class="link" id="clearOvr" style="text-decoration:underline;cursor:pointer;font-weight:600">全部恢复为自动推导</span>`;
+      <span class="link" id="clearOvr" role="button" tabindex="0" style="text-decoration:underline;cursor:pointer;font-weight:600">全部恢复为自动推导</span>`;
     box.appendChild(ovr);
     ovr.querySelector("#clearOvr").addEventListener("click", () => {
       V141.overrides = {}; saveOvr(); renderLedger(); syncLedgerToD();

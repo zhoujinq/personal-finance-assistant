@@ -275,4 +275,20 @@ test("核心纯函数与安全边界单元测试", async t => {
     assert.deepEqual({ ...utils.parseQuoteTime("20260930161450") }, { date: "2026-09-30", minutes: 974, hm: "16:14" });
     assert.equal(utils.parseQuoteTime("not-a-time"), null);
   });
+  await t.test("7. refreshNaNote 行情时间/价格 XSS 转义（q.time / sq.time）", () => {
+    const { ctx } = loadAppSandbox();
+    ctx.applyQuotes({
+      hk02526: { name: "德适-B", price: 12.5, time: '<img src=x onerror="window.__XSS__=1">' },
+      usSGOV: { name: "SGOV", price: 100.4, time: '<img src=x onerror="window.__XSS__=2">' },
+    });
+    ctx.document.getElementById("f_O3").value = "20000";
+    ctx.refreshNaNote();
+    const html = ctx.document.getElementById("naNote").innerHTML;
+    assert.ok(html.includes("报价时间"), "应渲染报价时间");
+    assert.ok(!html.includes("<img"), "行情时间不得以原始 HTML 写入");
+    assert.equal((html.match(/&lt;img src=x onerror=&quot;window\.__XSS__=1&quot;&gt;/g) || []).length, 1);
+    assert.equal((html.match(/&lt;img src=x onerror=&quot;window\.__XSS__=2&quot;&gt;/g) || []).length, 1);
+    assert.ok(html.includes("HKD 12.5"));
+    assert.ok(html.includes("$100.4"));
+  });
 });
