@@ -2189,6 +2189,18 @@ function baseOf(id){
 function formTrades(){
   try { return trades.filter(t => String(t.name||"").trim() && tradeValid(t)); } catch(e){ return []; }
 }
+// 本周新增交易 → 台账标的：优先用名称→台账 id 映射；演示数据里台账 id 是证券代码时，
+// 再按「交易名称 → 行情 ref → 台账 ref」对齐，最后按台账名称/代码精确匹配。
+function tradeMatchesItem(t, id){
+  const name = String(t && t.name || "").trim();
+  if(!name) return false;
+  if(ID_OF_NAME[name] === id) return true;
+  const it = POS && Array.isArray(POS.items) ? POS.items.find(x => x && x.id === id) : null;
+  if(!it) return false;
+  if(String(it.name || "").trim() === name || String(it.id) === name) return true;
+  const ref = TRADE_REF[name];
+  return !!(ref && it.ref === ref);
+}
 function sharesOf(id){
   if(V141.overrides[id] != null) return Number(V141.overrides[id]) || 0;
   let s = baseOf(id);
@@ -2202,7 +2214,7 @@ function sharesOf(id){
   });
   // 再叠加「本周新增交易」表单里尚未落盘的
   formTrades().forEach(t => {
-    if(ID_OF_NAME[String(t.name).trim()] !== id) return;
+    if(!tradeMatchesItem(t, id)) return;
     const sh = parseFloat(t.shares) || 0;
     if(t.buy_date)  s += sh;
     if(t.sell_date) s -= sh;
@@ -2241,26 +2253,26 @@ function renderLedger(){
       <td class="nm">${esc(r.name)}<span class="cd">${esc(r.code)}</span>${bdg}${ov}</td>
       <td class="shr"><input type="number" step="any" class="ledgerSh" data-id="${esc(r.id)}" value="${esc(r.sh)}"${r.ovr?' data-dirty="1"':''}></td>
       <td class="num">${r.px != null ? (+r.px).toFixed(2) : "—"}</td>
-      <td class="num">${money(r.mv, "CNY").replace("¥","")}</td>
-      <td class="num">${pct.toFixed(1)}%</td></tr>`;
+      <td class="num ledgerMv">${money(r.mv, "CNY").replace("¥","")}</td>
+      <td class="num ledgerPct">${pct.toFixed(1)}%</td></tr>`;
   };
   box.innerHTML = `<table class="ledger">
     <thead><tr><th>标的</th><th>股数</th><th class="num">现价</th><th class="num">市值</th><th class="num">占比</th></tr></thead>
     <tbody>
       <tr class="grp"><td colspan="5">港股 · ${hk.length} 只</td></tr>
       ${hk.map(r=>line(r,hkSum)).join("") || '<tr><td colspan="5" class="mut" style="padding:8px">无</td></tr>'}
-      <tr class="tot"><td>港股合计</td><td></td><td></td><td class="num">${hkSum.toFixed(0)}</td><td class="num">HKD</td></tr>
+      <tr class="tot" data-tot="hk"><td>港股合计</td><td></td><td></td><td class="num">${hkSum.toFixed(0)}</td><td class="num">HKD</td></tr>
       <tr class="grp"><td colspan="5">美股 · ${us.length} 只（含 SGOV 货基）</td></tr>
       ${us.map(r=>line(r,usSum)).join("") || '<tr><td colspan="5" class="mut" style="padding:8px">无</td></tr>'}
-      <tr class="tot"><td>美股合计</td><td></td><td></td><td class="num">${usSum.toFixed(2)}</td><td class="num">USD</td></tr>
+      <tr class="tot" data-tot="us"><td>美股合计</td><td></td><td></td><td class="num">${usSum.toFixed(2)}</td><td class="num">USD</td></tr>
       <tr class="grp"><td colspan="5">A股券商（广发）· ${cn.length} 只 · 股数来自台账</td></tr>
       ${cn.map(r=>line(r,cnSum)).join("") || '<tr><td colspan="5" class="mut" style="padding:8px">无</td></tr>'}
-      <tr class="tot"><td>A股券商合计</td><td></td><td></td><td class="num">${cnSum.toFixed(2)}</td><td class="num">CNY</td></tr>
+      <tr class="tot" data-tot="cn"><td>A股券商合计</td><td></td><td></td><td class="num">${cnSum.toFixed(2)}</td><td class="num">CNY</td></tr>
       ${naMv() ? `<tr class="grp"><td colspan="5">代持（不计入我的持仓）</td></tr>
       <tr><td class="nm mut">德适-B<span class="cd">hk02526</span></td><td class="num mut">${NA_SHARES}</td>
       <td class="num mut">${(naMv()/NA_SHARES).toFixed(2)}</td><td class="num mut">${naMv().toFixed(0)}</td><td class="num mut">扣减</td></tr>` : ""}
     </tbody></table>
-    <div class="hint" style="margin-top:6px">美股个股 <b>$${usStock.toFixed(2)}</b> ＋ SGOV <b>$${(usSum-usStock).toFixed(2)}</b> ＝ $${usSum.toFixed(2)}</div>`;
+    <div class="hint" id="ledgerUsSplit" style="margin-top:6px">美股个股 <b>$${usStock.toFixed(2)}</b> ＋ SGOV <b>$${(usSum-usStock).toFixed(2)}</b> ＝ $${usSum.toFixed(2)}</div>`;
 
   box.querySelectorAll("input.ledgerSh").forEach(inp => {
     inp.addEventListener("input", e => {
@@ -2272,9 +2284,16 @@ function renderLedger(){
         V141.overrides[id] = nv; e.target.classList.add("dirty");
       }
       saveOvr();
-      renderLedger(); syncLedgerToD();
+      // 编辑中不整表重绘，否则输入框被替换、焦点丢失，清空后重输也会被推导值覆盖
+      paintLedgerComputed();
+      syncOverrideHint();
+      refreshChecks();
     });
-    inp.addEventListener("blur", () => { refreshChecks(); });
+    inp.addEventListener("blur", () => {
+      // 不整表重绘：否则点「全部恢复为自动推导」时，失焦重绘会先移除该按钮，点击落空
+      if(inp.value.trim() === "") inp.value = String(sharesOf(inp.dataset.id));
+      refreshChecks();
+    });
   });
   const nOvr = Object.keys(V141.overrides).length;
   if(nOvr){
@@ -2297,8 +2316,64 @@ function renderLedger(){
 function ledgerHkMv(){ return ledgerRows().filter(r=>r.market==="hk").reduce((a,b)=>a+b.mv,0); }
 function ledgerUsMv(){ return ledgerRows().filter(r=>r.market==="us").reduce((a,b)=>a+b.mv,0); }
 
+// 编辑中只刷新市值、占比与合计，保留正在输入的股数框和焦点
+function paintLedgerComputed(){
+  const box = $("ledgerTable");
+  if(!box || !POS) return;
+  const rows = ledgerRows();
+  const sumOf = m => rows.filter(r => r.market === m).reduce((a,b)=>a+b.mv,0);
+  const sums = { hk: sumOf("hk"), us: sumOf("us"), cn: sumOf("cn") };
+  const byId = new Map(rows.map(r => [String(r.id), r]));
+  box.querySelectorAll("tr[data-id]").forEach(tr => {
+    const r = byId.get(String(tr.dataset.id));
+    if(!r) return;
+    const sum = sums[r.market] || 0;
+    const pct = sum ? (r.mv / sum * 100) : 0;
+    const mv = tr.querySelector(".ledgerMv"), pc = tr.querySelector(".ledgerPct");
+    if(mv) mv.textContent = money(r.mv, "CNY").replace("¥","");
+    if(pc) pc.textContent = pct.toFixed(1) + "%";
+    const nm = tr.querySelector("td.nm");
+    if(nm){
+      const badge = nm.querySelector(".bdg.ovr");
+      if(r.ovr && !badge){ const b = document.createElement("span"); b.className = "bdg ovr"; b.textContent = "已改基线"; nm.appendChild(b); }
+      else if(!r.ovr && badge) badge.remove();
+    }
+  });
+  const txt = { hk: sums.hk.toFixed(0), us: sums.us.toFixed(2), cn: sums.cn.toFixed(2) };
+  box.querySelectorAll("tr.tot[data-tot]").forEach(tr => {
+    const cell = tr.children[3];
+    if(cell && txt[tr.dataset.tot] != null) cell.textContent = txt[tr.dataset.tot];
+  });
+  const split = box.querySelector("#ledgerUsSplit");
+  if(split){
+    const usStock = rows.filter(r => r.market === "us" && r.kind !== "mmf").reduce((a,b)=>a+b.mv,0);
+    split.innerHTML = `美股个股 <b>$${usStock.toFixed(2)}</b> ＋ SGOV <b>$${(sums.us-usStock).toFixed(2)}</b> ＝ $${sums.us.toFixed(2)}`;
+  }
+}
+// 编辑中不整表重绘，但「已手工覆盖」提示与清除入口要随覆盖数量同步出现/消失
+function syncOverrideHint(){
+  const box = $("ledgerTable");
+  if(!box || !POS) return;
+  const nOvr = Object.keys(V141.overrides).length;
+  const existing = box.querySelector("#clearOvr");
+  if(nOvr && existing){
+    const b = existing.parentElement.querySelector("b");
+    if(b) b.textContent = String(nOvr);
+    return;
+  }
+  if(!nOvr){ if(existing) existing.parentElement.remove(); return; }
+  const ovr = document.createElement("div");
+  ovr.className = "hint";
+  ovr.style.cssText = "margin-top:6px;color:#b45309";
+  ovr.innerHTML = `已手工覆盖 <b>${nOvr}</b> 项股数（相当于改基线，标橙留痕）。
+      <span class="link" id="clearOvr" role="button" tabindex="0" style="text-decoration:underline;cursor:pointer;font-weight:600">全部恢复为自动推导</span>`;
+  box.appendChild(ovr);
+  ovr.querySelector("#clearOvr").addEventListener("click", () => {
+    V141.overrides = {}; saveOvr(); renderLedger(); syncLedgerToD();
+  });
+}
 function syncLedgerToD(){
-  try { recalcD(); } catch(e) {}
+  // 台账股数变化不应清掉用户对手填 D23–D26 / K5 的覆盖
   renderLedger(); refreshChecks();
 }
 
