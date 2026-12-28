@@ -242,6 +242,7 @@ input.inp-overridden{background:#fff7ed;border-color:#fdba74;color:var(--ink)}
 .mmfbox{margin-top:10px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:9px;padding:9px 11px;font-size:12.5px;color:#3730a3;line-height:1.7}
 .mmfbox .link{color:#4338ca;text-decoration:underline;cursor:pointer;margin-left:6px;font-weight:600}
 @media(max-width:640px){.hm-list{flex-direction:column}.hm-rail{width:100%;position:static;max-height:none;display:flex;gap:8px;overflow-x:auto}.hm-ev{min-width:132px;margin-bottom:0}.hm-kpis{grid-template-columns:1fr}}
+.apphead:focus-visible,.hm-ev:focus-visible,#checkHead:focus-visible,.link:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -249,7 +250,7 @@ input.inp-overridden{background:#fff7ed;border-color:#fdba74;color:var(--ink)}
   <div class="hero">
     <div style="flex:1 1 auto">
       <h1>个人理财投资助手 <span id="h1ver" style="font-size:13px;font-weight:600;opacity:.85;vertical-align:middle"></span><span id="h1time" style="font-size:12px;font-weight:500;opacity:.7;vertical-align:middle;margin-left:8px"></span></h1>
-      <div class="sub">基准快照：腾讯文档《哈基米-投资复盘》资产负债表最新块（<span id="snapDate"></span>） · <a href="https://docs.qq.com/sheet/DQnJQRGtxS0JPd2F0?tab=000002" target="_blank" style="color:#fff">打开源表</a></div>
+      <div class="sub">基准快照：腾讯文档《哈基米-投资复盘》资产负债表最新块（<span id="snapDate"></span>） · <a href="https://docs.qq.com/sheet/DQnJQRGtxS0JPd2F0?tab=000002" target="_blank" rel="noopener noreferrer" style="color:#fff">打开源表</a></div>
       <div class="chiprow">
         <span class="chip" id="verChip">…</span><span class="chip">📈 行情自动</span><span class="chip">💱 汇率自动</span><span class="chip">📊 可视化预览</span><span class="chip">⚡ 一键写回</span>
       </div>
@@ -267,7 +268,7 @@ input.inp-overridden{background:#fff7ed;border-color:#fdba74;color:var(--ink)}
     </div>
     <div class="hm-body">
       <div class="hm-list">
-        <div class="hm-rail" id="histRail"></div>
+        <div class="hm-rail" id="histRail" role="tablist" aria-label="历史记账列表"></div>
         <div class="hm-detail" id="histDetail"><div class="hm-empty">加载中…</div></div>
       </div>
     </div>
@@ -517,7 +518,7 @@ input.inp-overridden{background:#fff7ed;border-color:#fdba74;color:var(--ink)}
   </div>
 
   <div id="checkBar">
-    <div class="cbhead" id="checkHead">
+    <div class="cbhead" id="checkHead" role="button" tabindex="0" aria-expanded="false">
       <span class="dot"></span><span id="checkTitle">校验中…</span>
       <span class="cbsum" id="checkSum"></span>
       <span style="font-size:11px;color:var(--sub)">点开看明细 ▾</span>
@@ -566,11 +567,11 @@ input.inp-overridden{background:#fff7ed;border-color:#fdba74;color:var(--ink)}
 
 <script src="data.js"></script>
   <!-- v0.9.2：使用说明弹窗（说明性文字集中于此，页面直出区只留状态与易歧义提示） -->
-  <div id="helpModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:99;align-items:flex-start;justify-content:center;overflow:auto;padding:40px 16px">
+  <div id="helpModal" role="dialog" aria-modal="true" aria-label="使用说明" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:99;align-items:flex-start;justify-content:center;overflow:auto;padding:40px 16px">
     <div style="background:var(--card);border-radius:14px;max-width:640px;width:100%;padding:20px 22px;box-shadow:0 10px 40px rgba(0,0,0,.18)">
       <div style="display:flex;align-items:center;margin-bottom:12px">
         <b style="font-size:15px">ⓘ 使用说明</b>
-        <span class="link" id="helpClose" style="margin-left:auto">关闭 ✕</span>
+        <button type="button" class="link" id="helpClose" style="margin-left:auto;background:none;border:0;padding:2px 4px;font:inherit">关闭 ✕</button>
       </div>
       <div class="sect"><h3>字段底色</h3>
         <div class="legendbox" style="margin-bottom:6px">
@@ -621,18 +622,35 @@ input.inp-overridden{background:#fff7ed;border-color:#fdba74;color:var(--ink)}
 "use strict";
 const S = DATA.SNAPSHOT, G = DATA.GEGU, D = DATA.INPUT_DEFAULTS;
 const $ = id => document.getElementById(id);
-const fmt = n => { if(n==null||isNaN(n)) return "—"; n = Number(n); if(n === 0) n = 0; return n.toLocaleString("zh-CN",{maximumFractionDigits:2}); };
-const fmtY = n => (n==null||isNaN(n))?"—":"¥"+fmt(n);
-const sign = n => n>0?"+":"";
-const cls = n => n>0?"up":(n<0?"down":"");
-const num = id => { const v = parseFloat($(id).value); return isNaN(v)?null:v; };
+const hasOwn = (obj, k) => obj != null && Object.prototype.hasOwnProperty.call(obj, k);
+const escapeHtml = s => String(s == null ? "" : s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+const safeColor = (c, fallback = "#5f6368") => {
+  const s = String(c == null ? "" : c).trim();
+  return /^(#[0-9a-fA-F]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|var\(--[a-zA-Z0-9_-]+\))$/.test(s) ? s : fallback;
+};
+const safeFilenamePart = s => String(s == null ? "" : s).replace(/[^A-Za-z0-9._-]+/g, "_").replace(/\.{2,}/g, "_").replace(/^[._-]+|[._-]+$/g, "").slice(0, 80) || "manual";
+const toFiniteNum = v => {
+  if (v === null || v === undefined || typeof v === "boolean") return null;
+  if (typeof v === "string" && v.trim() === "") return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return n === 0 ? 0 : n;
+};
+const safeStorageGet = key => { try { return localStorage.getItem(key); } catch(e) { return null; } };
+const safeStorageSet = (key, val) => { try { localStorage.setItem(key, val); return true; } catch(e) { return false; } };
+const fmt = n => { const v = toFiniteNum(n); if(v == null) return "—"; return v.toLocaleString("zh-CN",{maximumFractionDigits:2}); };
+const fmtY = n => { const v = toFiniteNum(n); return v == null ? "—" : "¥" + fmt(v); };
+const sign = n => { const v = toFiniteNum(n); return (v != null && v > 0) ? "+" : ""; };
+const cls = n => { const v = toFiniteNum(n); return v == null ? "" : (v > 0 ? "up" : (v < 0 ? "down" : "")); };
+const num = id => { const el = $(id); if(!el) return null; const v = parseFloat(el.value); return Number.isFinite(v) ? (v === 0 ? 0 : v) : null; };
 // Excel 序列日期
-function toSerial(d){ return Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(1899,11,30))/86400000); }
-function serialToDate(s){ return new Date(Date.UTC(1899,11,30)+s*86400000); }
-function serialStr(s){ const d=serialToDate(s); return d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0")+"-"+String(d.getUTCDate()).padStart(2,"0"); }
+function toSerial(d){ if(!(d instanceof Date) || isNaN(d.getTime())) return null; return Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(1899,11,30))/86400000); }
+function serialToDate(s){ const v = toFiniteNum(s); if(v == null) return new Date(NaN); return new Date(Date.UTC(1899,11,30)+v*86400000); }
+function serialStr(s){ const d=serialToDate(s); if(isNaN(d.getTime())) return "—"; return d.getUTCFullYear()+"-"+String(d.getUTCMonth()+1).padStart(2,"0")+"-"+String(d.getUTCDate()).padStart(2,"0"); }
 // v1.1.5：中文短日期（10月18日 周日），用于“各资产变化”区间标注
 const WD_CN = ["周日","周一","周二","周三","周四","周五","周六"];
-function dateCn(s){ if(s==null||isNaN(s)) return "—"; const d=serialToDate(Number(s)); return (d.getUTCMonth()+1)+"月"+d.getUTCDate()+"日 "+WD_CN[d.getUTCDay()]; }
+function dateCn(s){ const d=serialToDate(s); if(isNaN(d.getTime())) return "—"; return (d.getUTCMonth()+1)+"月"+d.getUTCDate()+"日 "+WD_CN[d.getUTCDay()]; }
 
 // ---------- 个股现价字段（写入个股持仓监控 C 列） ----------
 const PRICES = [
@@ -762,7 +780,7 @@ function applyQuotes(q){
     if(!etfDirty[ref]) $("f_"+ref).value = +(x.price*shares).toFixed(2);
     etfTxt.push(`${(x.name||code).slice(0,10)} ${x.price} × ${shares.toLocaleString("zh-CN")} 股 = ${(x.price*shares).toLocaleString("zh-CN",{maximumFractionDigits:2})}`);
   });
-  if(etfTxt.length) $("etfQuoteInfo").innerHTML = "市值自动 = 现价×股数：" + etfTxt.join(" ｜ ");
+  if(etfTxt.length) $("etfQuoteInfo").textContent = "市值自动 = 现价×股数：" + etfTxt.join(" ｜ ");
   n += applyFx(q);
   return n;
 }
@@ -845,17 +863,17 @@ function renderQuoteUI(){
   const modeTxt = quoteMeta.mode === "live" ? "<span class='ok'>实时</span>"
     : quoteMeta.mode === "cache" ? ("<span class='warn'>缓存" + (quoteMeta.cache_age_min != null ? "（" + quoteMeta.cache_age_min + " 分钟前）" : "") + "</span>")
     : "<span class='warn'>人工</span>";
-  st.innerHTML = "行情：" + modeTxt + " ｜ 来源：" + quoteMeta.source;
-  const byMarket = {};
-  quoteMeta.quotes.forEach(r => { const g = byMarket[r.market] = byMarket[r.market] || {}; g[r.quote_state] = (g[r.quote_state] || 0) + 1; });
+  st.innerHTML = "行情：" + modeTxt + " ｜ 来源：" + escapeHtml(quoteMeta.source);
+  const byMarket = Object.create(null);
+  quoteMeta.quotes.forEach(r => { const g = byMarket[r.market] = byMarket[r.market] || Object.create(null); g[r.quote_state] = (g[r.quote_state] || 0) + 1; });
   const mkTxt = Object.entries(MARKETS).map(([k, v]) => {
     const g = byMarket[k]; if(!g) return null;
-    return v.label + " " + Object.entries(g).map(([s, n]) => s + (n > 1 ? "×" + n : "")).join("、");
+    return v.label + " " + Object.entries(g).map(([s, n]) => escapeHtml(s) + (n > 1 ? "×" + n : "")).join("、");
   }).filter(Boolean).join(" ｜ ");
-  meta.innerHTML = "报价时间：" + mkTxt + " ｜ 获取：" + (quoteMeta.fetched_at_bj || "—") + " ｜ 冻结：" + quoteMeta.freeze_time_bj + "（最近完整10分钟）";
+  meta.innerHTML = "报价时间：" + mkTxt + " ｜ 获取：" + escapeHtml(quoteMeta.fetched_at_bj || "—") + " ｜ 冻结：" + escapeHtml(quoteMeta.freeze_time_bj) + "（最近完整10分钟）";
   det.innerHTML = "<details><summary>逐标的报价明细（" + quoteMeta.quotes.length + " 条）</summary>" +
     "<table><tr><th>标的</th><th>价格</th><th>报价时间</th><th>市场</th><th>状态</th></tr>" +
-    quoteMeta.quotes.map(r => "<tr><td>" + (r.name || r.code) + "</td><td>" + (r.price == null ? "—" : r.price) + "</td><td>" + (r.quote_time || "—") + "</td><td>" + MARKETS[r.market].label + "</td><td>" + r.quote_state + (r.stale ? " ⚠" : "") + "</td></tr>").join("") +
+    quoteMeta.quotes.map(r => "<tr><td>" + escapeHtml(r.name || r.code) + "</td><td>" + escapeHtml(r.price == null ? "—" : r.price) + "</td><td>" + escapeHtml(r.quote_time || "—") + "</td><td>" + escapeHtml((MARKETS[r.market] && MARKETS[r.market].label) || r.market) + "</td><td>" + escapeHtml(r.quote_state) + (r.stale ? " ⚠" : "") + "</td></tr>").join("") +
     "</table></details>";
   const need = quoteAckNeeded();
   $("quoteAckWrap").style.display = need ? "block" : "none";
@@ -912,8 +930,10 @@ function buildQuoteSnapshot(){
         const cur = parseFloat(el.value);
         if(isFinite(cur)){
           r.market_value = cur;
-          const implied = cur / r.shares;                 // 由市值反推隐含单价（人工改过时标记）
-          if(r.price == null || Math.abs(implied - r.price) > 0.0001){ r.overridden = true; r.price = +implied.toFixed(6); }
+          if(r.shares > 0){
+            const implied = cur / r.shares;                 // 由市值反推隐含单价（人工改过时标记）
+            if(r.price == null || Math.abs(implied - r.price) > 0.0001){ r.overridden = true; r.price = +implied.toFixed(6); }
+          }
         }
       }
     } else if(r.kind === "fx"){
@@ -945,7 +965,7 @@ function buildQuoteSnapshot(){
       price:isFinite(cur) ? cur : null, quote_time:null, quote_state:"人工", stale:true, overridden:true };
     if(isEtf) {
       rec.shares = etfShares(ref);
-      if(isFinite(cur)){ rec.market_value = cur; rec.price = +(cur / rec.shares).toFixed(6); }
+      if(isFinite(cur)){ rec.market_value = cur; if(rec.shares > 0) rec.price = +(cur / rec.shares).toFixed(6); }
     }
     base.quotes.push(rec);
   });
@@ -964,26 +984,48 @@ const TRADE_NAMES = {
 };
 let trades = [];
 const TRADE_FIELDS = ["name","buy_date","buy_price","shares","sell_date","sell_price","note"];
-function newTrade(market){ return { market, uid: Math.random().toString(36).slice(2, 8), name:"", buy_date:"", buy_price:"", shares:"", sell_date:"", sell_price:"", note:"" }; }
+function safeMarket(m){ return m === "hk" || m === "us" || m === "cn" ? m : "us"; }
+function safeUid(u, used){
+  let s = String(u == null ? "" : u).replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
+  while(!s || (used && used.has(s))) s = Math.random().toString(36).slice(2, 8);
+  if(used) used.add(s);
+  return s;
+}
+function sanitizeTrades(raw){
+  if(!Array.isArray(raw)) return [];
+  const used = new Set();
+  const out = [];
+  raw.forEach(item => {
+    if(!item || typeof item !== "object" || Array.isArray(item)) return;
+    const rec = { market: safeMarket(item.market), uid: safeUid(item.uid, used) };
+    TRADE_FIELDS.forEach(k => { rec[k] = hasOwn(item, k) && item[k] != null ? String(item[k]) : ""; });
+    out.push(rec);
+  });
+  return out;
+}
+function newTrade(market){ return { market: safeMarket(market), uid: safeUid("", null), name:"", buy_date:"", buy_price:"", shares:"", sell_date:"", sell_price:"", note:"" }; }
 function renderTrades(){
-  const esc = s => String(s == null ? "" : s).replace(/"/g, "&quot;");
-  $("tradeList").innerHTML = trades.map((t, i) => `
-    <div class="trade" data-uid="${t.uid}" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px;background:#fafbfc">
+  $("tradeList").innerHTML = trades.map((t, i) => {
+    const uid = escapeHtml(safeUid(t.uid, null));
+    const mk = safeMarket(t.market);
+    return `
+    <div class="trade" data-uid="${uid}" style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:8px;background:#fafbfc">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-        <b style="font-size:13px">${t.market === "hk" ? "港股" : t.market === "cn" ? "A股" : "美股"} · 交易 ${i + 1}</b>
-        <span class="link delTrade" data-uid="${t.uid}">删除本行</span>
+        <b style="font-size:13px">${mk === "hk" ? "港股" : mk === "cn" ? "A股" : "美股"} · 交易 ${i + 1}</b>
+        <span class="link delTrade" role="button" tabindex="0" data-uid="${uid}">删除本行</span>
       </div>
       <div class="grid g4">
-        <div class="f"><label>名称</label><input type="text" class="inp-manual" list="tl_${t.market}" id="tr_${t.uid}_name" value="${esc(t.name)}"></div>
-        <div class="f"><label>买入日期</label><input type="date" class="inp-manual" id="tr_${t.uid}_buy_date" value="${esc(t.buy_date)}"></div>
-        <div class="f"><label>买入价</label><input type="number" step="any" class="inp-manual" id="tr_${t.uid}_buy_price" value="${esc(t.buy_price)}"></div>
-        <div class="f"><label>股数</label><input type="number" step="any" class="inp-manual" id="tr_${t.uid}_shares" value="${esc(t.shares)}"></div>
-        <div class="f"><label>卖出日期（未沽出留空）</label><input type="date" class="inp-manual" id="tr_${t.uid}_sell_date" value="${esc(t.sell_date)}"></div>
-        <div class="f"><label>卖出价（未沽出留空）</label><input type="number" step="any" class="inp-manual" id="tr_${t.uid}_sell_price" value="${esc(t.sell_price)}"></div>
-        <div class="f" style="grid-column:span 2"><label>备注（写回 L 列）</label><input type="text" class="inp-manual" id="tr_${t.uid}_note" value="${esc(t.note)}"></div>
+        <div class="f"><label>名称</label><input type="text" class="inp-manual" list="tl_${mk}" id="tr_${uid}_name" value="${escapeHtml(t.name)}"></div>
+        <div class="f"><label>买入日期</label><input type="date" class="inp-manual" id="tr_${uid}_buy_date" value="${escapeHtml(t.buy_date)}"></div>
+        <div class="f"><label>买入价</label><input type="number" step="any" class="inp-manual" id="tr_${uid}_buy_price" value="${escapeHtml(t.buy_price)}"></div>
+        <div class="f"><label>股数</label><input type="number" step="any" class="inp-manual" id="tr_${uid}_shares" value="${escapeHtml(t.shares)}"></div>
+        <div class="f"><label>卖出日期（未沽出留空）</label><input type="date" class="inp-manual" id="tr_${uid}_sell_date" value="${escapeHtml(t.sell_date)}"></div>
+        <div class="f"><label>卖出价（未沽出留空）</label><input type="number" step="any" class="inp-manual" id="tr_${uid}_sell_price" value="${escapeHtml(t.sell_price)}"></div>
+        <div class="f" style="grid-column:span 2"><label>备注（写回 L 列）</label><input type="text" class="inp-manual" id="tr_${uid}_note" value="${escapeHtml(t.note)}"></div>
       </div>
-    </div>`).join("") +
-    Object.entries(TRADE_NAMES).map(([mk, names]) => `<datalist id="tl_${mk}">${names.map(n => `<option value="${n}">`).join("")}</datalist>`).join("");
+    </div>`;
+  }).join("") +
+    Object.entries(TRADE_NAMES).map(([mk, names]) => `<datalist id="tl_${mk}">${names.map(n => `<option value="${escapeHtml(n)}">`).join("")}</datalist>`).join("");
   renderTradeWarn();
 }
 function readTradesFromDom(){
@@ -992,15 +1034,16 @@ function readTradesFromDom(){
 function tradeTouched(t){ return TRADE_FIELDS.some(k => String(t[k] || "").trim() !== ""); }
 function tradeValid(t){
   const bp = parseFloat(t.buy_price), sh = parseFloat(t.shares);
-  const basic = String(t.name || "").trim() && t.buy_date && isFinite(bp) && isFinite(sh) && sh > 0;
+  const basic = String(t.name || "").trim() && t.buy_date && Number.isFinite(bp) && bp >= 0 && Number.isFinite(sh) && sh > 0;
+  const sp = parseFloat(t.sell_price);
   const sellPair = (String(t.sell_date || "") === "" && String(t.sell_price || "") === "") ||
-                   (String(t.sell_date || "") !== "" && String(t.sell_price || "") !== "" && isFinite(parseFloat(t.sell_price)));
+                   (String(t.sell_date || "") !== "" && String(t.sell_price || "") !== "" && Number.isFinite(sp) && sp >= 0);
   return !!basic && sellPair;
 }
 function tradeIssues(){
   const issues = [];
-  trades.forEach((t, i) => { if (tradeTouched(t) && !tradeValid(t)) issues.push(`交易 ${i + 1}：字段不完整（买入需 名称/日期/价格/股数；卖出须两栏同填或同空）`); });
-  const seen = {};
+  trades.forEach((t, i) => { if (tradeTouched(t) && !tradeValid(t)) issues.push(`交易 ${i + 1}：字段不完整或数值非法（买入需 名称/日期/非负价格/正股数；卖出须两栏同填且非负，或同空）`); });
+  const seen = Object.create(null);
   trades.forEach((t, i) => {
     if (!String(t.name || "").trim() || !t.buy_date) return;
     const k = `${t.market}|${String(t.name).trim()}|${t.buy_date}|${t.buy_price}|${t.shares}`;
@@ -1018,9 +1061,9 @@ function renderTradeWarn(){
                  dUs.count ? `美股 ${dUs.count} 笔折 ${dUs.mv.toLocaleString("en-US",{maximumFractionDigits:0})} USD` : ""]
                 .filter(Boolean).join("、");
   $("tradeWarn").innerHTML = iss.length
-    ? `<span class="warn">⚠ ${iss.join("；")}</span>`
+    ? `<span class="warn">⚠ ${escapeHtml(iss.join("；"))}</span>`
     : (trades.length ? `<span class="ok">${activeTrades().length} 笔将写入复盘表</span>`
-        + (mvTxt ? `<span class="hint" style="margin-left:8px">已按实时价折算并计入市值校验：${mvTxt}</span>` : "") : "");
+        + (mvTxt ? `<span class="hint" style="margin-left:8px">已按实时价折算并计入市值校验：${escapeHtml(mvTxt)}</span>` : "") : "");
   syncTradeCard();
   updateAppStats();
   updateConfirm();
@@ -1046,21 +1089,33 @@ document.addEventListener("click", e => {
 });
 
 // ---------- 当前状态展示 ----------
-function kpiCard(k,v,extra="",bg=""){ return `<div class="kpi"${bg?` style="background:${bg}"`:""}><div class="k">${k}</div><div class="v ${extra}">${v}</div></div>`; }
+function kpiCard(k,v,extra="",bg=""){
+  const safeBg = bg ? safeColor(bg, "") : "";
+  const safeExtra = String(extra || "").replace(/[^a-zA-Z0-9 _-]/g, "");
+  return `<div class="kpi"${safeBg?` style="background:${safeBg}"`:""}><div class="k">${escapeHtml(k)}</div><div class="v ${safeExtra}">${v}</div></div>`;
+}
 // ---------- 堆叠条通用（v0.6.2：总占比 + 各市场内部占比共用） ----------
 const PALETTE = ["#1a73e8","#9334e6","#0f9d58","#f9ab00","#e8710a","#5f6368","#0b57d0","#795548"];
-const fmt0 = n => Math.round(n).toLocaleString("zh-CN");
+const fmt0 = n => { const v = toFiniteNum(n); if(v == null) return "—"; const r = Math.round(v); return (r === 0 ? 0 : r).toLocaleString("zh-CN"); };
 function stackHtml(items, cls, unit){
-  const sum = items.reduce((s,x)=>s+(x.v||0),0) || 1;
-  const segs = items.map((x,i)=>{
-    const p = (x.v/sum)*100, c = x.c || PALETTE[i % PALETTE.length];
-    return `<div class="seg" style="width:${p.toFixed(3)}%;background:${c}" title="${x.n} ${p.toFixed(1)}%">${p>=7?`<span>${p.toFixed(1)}%</span>`:""}</div>`;
+  const list = Array.isArray(items) ? items : [];
+  const norm = list.map((x, i) => {
+    const val = toFiniteNum(x && x.v);
+    const numVal = val == null ? 0 : val;
+    return { n: escapeHtml(x && x.n != null ? x.n : ""), v: numVal, pos: Math.max(0, numVal), c: safeColor(x && x.c, PALETTE[i % PALETTE.length]) };
+  });
+  const posSum = norm.reduce((s, x) => s + x.pos, 0);
+  const safeUnit = escapeHtml(unit || "");
+  const safeCls = String(cls || "").replace(/[^a-zA-Z0-9 _-]/g, "");
+  const segs = norm.map(x => {
+    const p = posSum > 0 ? (x.pos / posSum) * 100 : 0;
+    return `<div class="seg" style="width:${p.toFixed(3)}%;background:${x.c}" title="${x.n} ${p.toFixed(1)}%">${p>=7?`<span>${p.toFixed(1)}%</span>`:""}</div>`;
   }).join("");
-  const legend = items.map(x=>{
-    const p = (x.v/sum)*100, c = x.c || PALETTE[items.indexOf(x) % PALETTE.length];
-    return `<span class="lg"><i style="background:${c}"></i>${x.n} <b>${fmt0(x.v)}</b>${unit?" "+unit:""} · ${p.toFixed(1)}%</span>`;
+  const legend = norm.map(x => {
+    const p = posSum > 0 ? (x.pos / posSum) * 100 : 0;
+    return `<span class="lg"><i style="background:${x.c}"></i>${x.n} <b>${fmt0(x.v)}</b>${safeUnit?" "+safeUnit:""} · ${p.toFixed(1)}%</span>`;
   }).join("");
-  return `<div class="stack ${cls||""}">${segs}</div><div class="legend">${legend}</div>`;
+  return `<div class="stack ${safeCls}">${segs}</div><div class="legend">${legend}</div>`;
 }
 function allocHtml(e13,e14,e15,e16,e17,e18, total){
   // v0.9.1（F13 修复）：e13..e18 是占比（合计=1），金额 = 占比 × 总资产——此前直接把比例当金额显示导致全为 ¥0
@@ -1101,12 +1156,14 @@ function marketRows(m){
   ];
 }
 function marketTableHtml(m){
-  const T = m.total || 1;
-  const body = marketRows(m).map(r =>
-    `<tr><td><i class="mkdot" style="background:${r.c}"></i>${r.n}</td><td class="num">${r.orig}</td><td class="num">¥${fmt0(r.cny)}</td><td class="num">${(r.cny/T*100).toFixed(1)}%</td></tr>`
-  ).join("");
+  const rawTotal = toFiniteNum(m && m.total) ?? 0;
+  const body = marketRows(m).map(r => {
+    const cny = toFiniteNum(r.cny) ?? 0;
+    const pct = rawTotal > 0 ? (cny / rawTotal * 100) : 0;
+    return `<tr><td><i class="mkdot" style="background:${safeColor(r.c)}"></i>${escapeHtml(r.n)}</td><td class="num">${escapeHtml(r.orig)}</td><td class="num">¥${fmt0(cny)}</td><td class="num">${pct.toFixed(1)}%</td></tr>`;
+  }).join("");
   return `<table class="mktbl"><thead><tr><th>市场</th><th class="num">原币合计</th><th class="num">折合人民币</th><th class="num">占总资产</th></tr></thead>` +
-    `<tbody>${body}</tbody><tfoot><tr><td>合计</td><td class="num">—</td><td class="num">¥${fmt0(T)}</td><td class="num">100.0%</td></tr></tfoot></table>`;
+    `<tbody>${body}</tbody><tfoot><tr><td>合计</td><td class="num">—</td><td class="num">¥${fmt0(rawTotal)}</td><td class="num">${rawTotal > 0 ? "100.0%" : "0.0%"}</td></tr></tfoot></table>`;
 }
 function marketsFromSnapshot(){
   const z = v => Number(v) || 0;
@@ -1146,12 +1203,13 @@ function renderHoldings(m){
 }
 // v1.1.5：变化卡——主值人民币，右上角小字本币（仅港/美）；红涨绿跌
 function chgCard(k,v,local){
+  const nv = toFiniteNum(v);
   let sup = "";
-  if(local && local.v != null && isFinite(local.v)){
-    const lv = Number(local.v);
-    sup = `<sup class="lc ${cls(lv)}">${local.cur}${lv>0?"+":""}${fmt(lv)}</sup>`;
+  const lv = local ? toFiniteNum(local.v) : null;
+  if(lv != null){
+    sup = `<sup class="lc ${cls(lv)}">${escapeHtml(local.cur)}${lv>0?"+":""}${fmt(lv)}</sup>`;
   }
-  return kpiCard(k, "¥"+(v>0?"+":"")+fmt(v)+sup, cls(v));
+  return kpiCard(k, nv == null ? "—" : ("¥"+(nv>0?"+":"")+fmt(nv)+sup), cls(nv));
 }
 // ---------- v1.2.0：发薪月（每月 5 号发薪；遇周六/周日提前到周五；取发薪后第一次记账为锚点） ----------
 const PAYDAY_DOM = 5;
@@ -1189,18 +1247,31 @@ function buildPayMonths(hist){
     return { k: k, anchor: cur, dep: dep, inv: inv, onPayday: onPayday, beforePayday: beforePayday };
   }).reverse();                                  // 新的在上
 }
+function sanitizeIncomeMap(raw){
+  const out = Object.create(null);
+  if(!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  Object.keys(raw).forEach(k => {
+    if(!/^\d{4}-\d{2}$/.test(k)) return;
+    const v = toFiniteNum(raw[k]);
+    if(v != null) out[k] = v;
+  });
+  return out;
+}
 function incomeMap(){
-  try{ return JSON.parse(localStorage.getItem("hajimi_income_v1") || "{}") || {}; }catch(e){ return {}; }
+  try{ return sanitizeIncomeMap(JSON.parse(safeStorageGet("hajimi_income_v1") || "{}")); }catch(e){ return Object.create(null); }
 }
 function saveIncome(k, v){
+  if(!/^\d{4}-\d{2}$/.test(String(k || ""))) return;
   const m = incomeMap();
-  if(v === "" || v == null || isNaN(Number(v))) delete m[k]; else m[k] = Number(v);
-  try{ localStorage.setItem("hajimi_income_v1", JSON.stringify(m)); }catch(e){}
+  const nv = toFiniteNum(v);
+  if(nv == null) delete m[k]; else m[k] = nv;
+  safeStorageSet("hajimi_income_v1", JSON.stringify(m));
 }
 function payMoney(v, unit){
-  if(v == null) return `<span class="mut">—</span>`;
-  const c = v > 0 ? "up" : (v < 0 ? "down" : "");
-  return `<span class="${c}">${unit ? "¥" : ""}${v > 0 ? "+" : ""}${fmt(v)}</span>`;
+  const nv = toFiniteNum(v);
+  if(nv == null) return `<span class="mut">—</span>`;
+  const c = nv > 0 ? "up" : (nv < 0 ? "down" : "");
+  return `<span class="${c}">${unit ? "¥" : ""}${nv > 0 ? "+" : ""}${fmt(nv)}</span>`;
 }
 function renderPayMonths(){
   const el = $("payMonths"); if(!el) return;
@@ -1218,7 +1289,7 @@ function renderPayMonths(){
       <td class="mut">${dateCn(r.anchor.s)}${r.onPayday ? ` <span class="warn" style="font-size:10px" title="记账日期正好等于发薪日（${r.k}月5号档），请确认记账日期有没有填错">⚠发薪日当天</span>` : ""}</td>
       <td class="num">${payMoney(r.dep)}</td>
       <td class="num">${payMoney(r.inv)}</td>
-      <td class="num"><input class="incinp" data-m="${r.k}" type="number" step="any" value="${iv != null ? iv : ""}" placeholder="收入"></td>
+      <td class="num"><input class="incinp" data-m="${escapeHtml(r.k)}" type="number" step="any" value="${escapeHtml(iv != null ? iv : "")}" placeholder="收入"></td>
       <td class="num">${cons == null ? `<span class="mut">—</span>` : (cons < 0 ? `结余 ¥${fmt(Math.abs(cons))}` : `¥${fmt(cons)}`)}</td>
     </tr>`;
   }).join("");
@@ -1293,8 +1364,8 @@ function newTradeDelta(market){
 }
 
 function compute(i){
-  if([i.F5,i.F6,i.D23,i.D24,i.D25,i.D26].some(x=>x==null) || !(i.F5 > 0) || !(i.F6 > 0)) return null;
-  const z = (x,d=0)=>x==null?d:x;
+  if(!i || [i.F5,i.F6,i.D23,i.D24,i.D25,i.D26].some(x=>toFiniteNum(x)==null) || !(i.F5 > 0) || !(i.F6 > 0)) return null;
+  const z = (x,d=0)=>{ const v = toFiniteNum(x); return v == null ? d : v; };
   const safeDiv = (a, b, zeroVal = 0) => (b && isFinite(b)) ? a / b : zeroVal;
   const ratioCheck = (num, den) => den > 0 ? num / den : (num === 0 ? 1 : 0);
   const c = {};
@@ -1390,9 +1461,11 @@ function renderNew(){
 
 // ---------- v0.8.0：校验分散渲染（港美股 → D23-26 区 ｜ 支付宝/广发 → 各自卡内） ----------
 function chkLine(label, dev, tol, hard, extra){
-  const ok = Math.abs(dev) <= tol;
-  const st = ok ? '<span class="ok">✓ 通过</span>' : '<span class="'+(hard?'bad':'warn')+'">⚠ '+(hard?'未通过':'偏差 '+(dev*100).toFixed(2)+'%')+'</span>';
-  return `<div class="hint" style="padding:3px 0">${label}：${extra} ${st}</div>`;
+  const d = toFiniteNum(dev);
+  const ok = d != null && Math.abs(d) <= tol;
+  const pctTxt = d == null ? "—" : (d*100).toFixed(2) + "%";
+  const st = ok ? '<span class="ok">✓ 通过</span>' : '<span class="'+(hard?'bad':'warn')+'">⚠ '+(hard?'未通过':'偏差 '+pctTxt)+'</span>';
+  return `<div class="hint" style="padding:3px 0">${escapeHtml(label)}：${escapeHtml(extra)} ${st}</div>`;
 }
 function renderAppChecks(c){
   const find = k => (c && c._checks) ? c._checks.find(x => x.k.startsWith(k)) : null;
@@ -1482,25 +1555,26 @@ function refreshNaNote(){
   const naAmt = price != null ? price * NA_SHARES : null;
   const own = (isFinite(o3) && naAmt != null) ? o3 - naAmt : null;
   const fmt = n => n.toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
-  let s = "⚠ 代持标注：" + NA_SHARES + " 股德适-B 不属于本人，";
+  // 所有动态字段（行情价格/时间可能来自外部接口或被污染的缓存）拼入 innerHTML 前一律 escapeHtml
+  let s = "⚠ 代持标注：" + escapeHtml(NA_SHARES) + " 股德适-B 不属于本人，";
   if(price != null){
-    s += "按实时价 HKD " + price + " 计 = <b>HKD " + fmt(naAmt) + "</b>，应从汇丰市值中剔除。" ;
-    if(own != null) s += "按实时价重算后自有港股市值 <b>HKD " + fmt(own) + "</b>（" + fmt(o3) + " − " + fmt(naAmt) + "）。";
+    s += "按实时价 HKD " + escapeHtml(price) + " 计 = <b>HKD " + escapeHtml(fmt(naAmt)) + "</b>，应从汇丰市值中剔除。" ;
+    if(own != null) s += "按实时价重算后自有港股市值 <b>HKD " + escapeHtml(fmt(own)) + "</b>（" + escapeHtml(fmt(o3)) + " − " + escapeHtml(fmt(naAmt)) + "）。";
   }else{
     s += "但行情未获取，暂无法折算——请先点「获取实时行情」。";
   }
-  if(q && q.time) s += " 报价时间 " + q.time + "。";
+  if(q && q.time) s += " 报价时间 " + escapeHtml(q.time) + "。";
   // v1.4.0：美股侧 SGOV 标注——汇丰 App 的「美股市值」隐含已减去 SGOV，股数/价格错了系统会扣错，故显式提示
   const sq = sgovQuote(), smv = sgovMv();
   s += "<div style='margin-top:5px;border-top:1px dashed #e8c98a;padding-top:5px'>💵 <b>SGOV 标注（美股侧）：</b>";
   if(sq){
-    s += "<b>" + SGOV_SHARES + " 股</b> SGOV，实时价 <b>$" + sq.price + "</b> × " + SGOV_SHARES
-       + " = <b>$" + fmt(smv) + "</b>，已从美股市值中剔除（D25 −" + fmt(smv) + "、D26 +" + fmt(smv) + "）。";
-    if(sq.time) s += " 报价时间 " + sq.time + "。";
+    s += "<b>" + escapeHtml(SGOV_SHARES) + " 股</b> SGOV，实时价 <b>$" + escapeHtml(sq.price) + "</b> × " + escapeHtml(SGOV_SHARES)
+       + " = <b>$" + escapeHtml(fmt(smv)) + "</b>，已从美股市值中剔除（D25 −" + escapeHtml(fmt(smv)) + "、D26 +" + escapeHtml(fmt(smv)) + "）。";
+    if(sq.time) s += " 报价时间 " + escapeHtml(sq.time) + "。";
   }else{
-    s += "行情未获取，暂按 <b>$" + fmt(SGOV_MV_FALLBACK) + "</b> 计（" + SGOV_SHARES + " 股 × 约 $100.5）。";
+    s += "行情未获取，暂按 <b>$" + escapeHtml(fmt(SGOV_MV_FALLBACK)) + "</b> 计（" + escapeHtml(SGOV_SHARES) + " 股 × 约 $100.5）。";
   }
-  s += " 若汇丰 App 里 SGOV 股数已变动，请同步修改（当前 " + SGOV_SHARES + " 股），否则系统扣减会与实际不符。</div>";
+  s += " 若汇丰 App 里 SGOV 股数已变动，请同步修改（当前 " + escapeHtml(SGOV_SHARES) + " 股），否则系统扣减会与实际不符。</div>";
   el.innerHTML = s;
   el.style.display = "block";                         // 注意：CSS 里默认 display:none，必须显式设 block（设空串只会退回 CSS 的 none）
 }
@@ -1529,10 +1603,22 @@ function showView(v){
 }
 $("btnStart").onclick = () => showView("wizard");
 $("btnBackDash").onclick = () => showView("dash");
-// v0.9.2：使用说明弹窗
+// v0.9.2：使用说明弹窗（含焦点回退）
+let _helpReturnFocus = null;
 function toggleHelp(show){
   const m = $("helpModal");
-  m.style.display = show ? "flex" : "none";
+  if(!m) return;
+  if(show){
+    _helpReturnFocus = document.activeElement;
+    m.style.display = "flex";
+    const closeBtn = $("helpClose");
+    if(closeBtn) closeBtn.focus();
+  } else {
+    if(m.style.display === "none") return;
+    m.style.display = "none";
+    if(_helpReturnFocus && typeof _helpReturnFocus.focus === "function") _helpReturnFocus.focus();
+    _helpReturnFocus = null;
+  }
 }
 $("btnHelp").onclick = () => toggleHelp(true);
 $("btnHelpDash").onclick = () => toggleHelp(true);
@@ -1580,7 +1666,12 @@ $("resetFx").onclick = () => {
 };
 // 分步交互：默认收起，点头部展开/收起，"下一步"进入下一张
 const APP_CARDS = [...document.querySelectorAll(".appcard")];
-function setAppCollapsed(card, c){ if(card) card.classList.toggle("collapsed", c); }
+function setAppCollapsed(card, c){
+  if(!card) return;
+  card.classList.toggle("collapsed", c);
+  const head = card.querySelector(".apphead");
+  if(head) head.setAttribute("aria-expanded", String(!c));
+}
 function openApp(idx){
   APP_CARDS.forEach((c, i) => setAppCollapsed(c, i !== idx));
   const el = APP_CARDS[idx];
@@ -1591,11 +1682,33 @@ document.querySelectorAll(".nextapp").forEach(b => b.addEventListener("click", e
   const cur = b.closest(".appcard"), idx = APP_CARDS.indexOf(cur);
   openApp(Math.min(idx + 1, APP_CARDS.length - 1));
 }));
-document.querySelectorAll(".apphead").forEach(h => h.addEventListener("click", e => {
-  if(e.target.closest(".nextapp")) return;
-  const card = h.closest(".appcard");
-  setAppCollapsed(card, !card.classList.contains("collapsed"));
-}));
+const APP_HEADS = APP_CARDS.map(c => c.querySelector(".apphead")).filter(Boolean);
+APP_HEADS.forEach((h, idx) => {
+  h.setAttribute("role", "button");
+  h.setAttribute("tabindex", "0");
+  h.setAttribute("aria-expanded", String(!h.closest(".appcard").classList.contains("collapsed")));
+  h.addEventListener("click", e => {
+    if(e.target.closest(".nextapp")) return;
+    const card = h.closest(".appcard");
+    setAppCollapsed(card, !card.classList.contains("collapsed"));
+  });
+  h.addEventListener("keydown", e => {
+    if(e.target.closest(".nextapp")) return;
+    if(e.key === "Enter" || e.key === " "){
+      e.preventDefault();
+      const card = h.closest(".appcard");
+      setAppCollapsed(card, !card.classList.contains("collapsed"));
+    } else if(e.key === "ArrowDown" || e.key === "ArrowRight"){
+      e.preventDefault(); APP_HEADS[(idx + 1) % APP_HEADS.length].focus();
+    } else if(e.key === "ArrowUp" || e.key === "ArrowLeft"){
+      e.preventDefault(); APP_HEADS[(idx - 1 + APP_HEADS.length) % APP_HEADS.length].focus();
+    } else if(e.key === "Home"){
+      e.preventDefault(); APP_HEADS[0].focus();
+    } else if(e.key === "End"){
+      e.preventDefault(); APP_HEADS[APP_HEADS.length - 1].focus();
+    }
+  });
+});
 // 完成标记（每卡必填字段有值 → ✓）
 const APP_DONE_CHECK = {
   hsbc: ["f_O3","f_O4","f_O5","f_O6"],
@@ -1630,14 +1743,20 @@ function saveDraft(){
   readTradesFromDom();
   const d={}; allFields().forEach(id=>{ const el=$(id); if(el) d[id]= el.type==="checkbox"?el.checked:el.value; });
   d._trades = JSON.stringify(trades);
-  d._saved=new Date().toISOString(); localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+  d._saved=new Date().toISOString(); safeStorageSet(DRAFT_KEY, JSON.stringify(d));
 }
 function loadDraft(){
-  const raw=localStorage.getItem(DRAFT_KEY); if(!raw) return;
+  const raw=safeStorageGet(DRAFT_KEY); if(!raw) return;
   try{
     const d=JSON.parse(raw);
-    allFields().forEach(id=>{ if(d[id]==null)return; const el=$(id); if(el){ if(el.type==="checkbox")el.checked=d[id]; else el.value=d[id]; } });
-    if(d._trades){ try{ trades = JSON.parse(d._trades) || []; }catch(e2){ trades = []; } }
+    if(!d || typeof d !== "object" || Array.isArray(d)) return;
+    allFields().forEach(id=>{ if(!hasOwn(d, id) || d[id]==null) return; const el=$(id); if(el){ if(el.type==="checkbox") el.checked=Boolean(d[id]); else el.value=String(d[id]); } });
+    if(hasOwn(d, "_trades") && d._trades){
+      try{
+        const parsedTrades = typeof d._trades === "string" ? JSON.parse(d._trades) : d._trades;
+        trades = sanitizeTrades(parsedTrades);
+      }catch(e2){ trades = []; }
+    }
     // v1.2.6：草稿日期防呆——草稿里的日期只要不是今天（跨天/隔几天），一律改回今天并提示
     // 旧逻辑只拦「≤ 上次记录日期」，导致 11/05 开的草稿在 11/08 提交时写进了 11/05（事故根因）
     const dv = $("f_date").value;
@@ -1645,14 +1764,27 @@ function loadDraft(){
     const todayStr = t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0");
     if(dv && dv !== todayStr){
       $("f_date").value = todayStr;
-      $("draftBanner").innerHTML=`<div class="banner bn-warn">草稿里的记账日期是 ${dv}（不是今天）→ 已自动改为今天 ${todayStr}。若确实要补记那天，请手动改回。</div>`;
+      $("draftBanner").innerHTML=`<div class="banner bn-warn">草稿里的记账日期是 ${escapeHtml(dv)}（不是今天）→ 已自动改为今天 ${escapeHtml(todayStr)}。若确实要补记那天，请手动改回。</div>`;
     } else {
-      $("draftBanner").innerHTML=`<div class="banner bn-info">已恢复未提交草稿（保存于 ${new Date(d._saved).toLocaleString("zh-CN")}）。刷新不丢数据。</div>`;
+      const savedDate = d._saved ? new Date(d._saved) : null;
+      const savedTxt = (savedDate && !isNaN(savedDate.getTime())) ? savedDate.toLocaleString("zh-CN") : "未知时间";
+      $("draftBanner").innerHTML=`<div class="banner bn-info">已恢复未提交草稿（保存于 ${escapeHtml(savedTxt)}）。刷新不丢数据。</div>`;
     }
   }catch(e){}
 }
-function getRuns(){ try{return JSON.parse(localStorage.getItem(RUN_KEY))||[]}catch(e){return []} }
-function setRuns(r){ localStorage.setItem(RUN_KEY, JSON.stringify(r)); }
+function sanitizeRuns(raw){
+  if(!Array.isArray(raw)) return [];
+  return raw.filter(r => r && typeof r === "object" && !Array.isArray(r) && typeof r.run_id === "string" && r.run_id.trim() !== "")
+    .map(r => ({
+      run_id: r.run_id,
+      created_at: typeof r.created_at === "string" ? r.created_at : "",
+      status: typeof r.status === "string" ? r.status : "未知",
+      channel: typeof r.channel === "string" ? r.channel : undefined,
+      payload_b64: typeof r.payload_b64 === "string" ? r.payload_b64 : undefined,
+    }));
+}
+function getRuns(){ try{ return sanitizeRuns(JSON.parse(safeStorageGet(RUN_KEY) || "[]")); }catch(e){ return []; } }
+function setRuns(r){ safeStorageSet(RUN_KEY, JSON.stringify(Array.isArray(r) ? r : [])); }
 // v1.2.6：记账日期与今天的天数差提示（防止隔了几天的草稿日期被当成"今天"提交）
 function refreshDateGap(){
   const el = $("dateGap"); if(!el) return;
@@ -1665,13 +1797,15 @@ function refreshDateGap(){
   const todayStr = t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0");
   if(!isFinite(days) || days === 0){ el.innerHTML = ""; return; }
   el.innerHTML = days > 0
-    ? `<span class="warn">⚠ 记账日期比今天早 ${days} 天（今天 ${todayStr}）。这条会按 ${v} 归入发薪月并写进表里，确认是要补记再继续。</span>`
-    : `<span class="warn">⚠ 记账日期比今天晚 ${-days} 天（今天 ${todayStr}）。</span>`;
+    ? `<span class="warn">⚠ 记账日期比今天早 ${days} 天（今天 ${escapeHtml(todayStr)}）。这条会按 ${escapeHtml(v)} 归入发薪月并写进表里，确认是要补记再继续。</span>`
+    : `<span class="warn">⚠ 记账日期比今天晚 ${-days} 天（今天 ${escapeHtml(todayStr)}）。</span>`;
 }
 function showRunBanner(){
   const runs=getRuns(); if(!runs.length) return;
   const r=runs[runs.length-1];
-  $("runBanner").innerHTML=`<div class="banner bn-warn">最近一次记账提交：<b>${r.run_id}</b>（${new Date(r.created_at).toLocaleString("zh-CN")}，状态：${r.status}）。同一 run_id 不会重复写回。</div>`;
+  const dt = r.created_at ? new Date(r.created_at) : null;
+  const dtTxt = (dt && !isNaN(dt.getTime())) ? dt.toLocaleString("zh-CN") : "未知时间";
+  $("runBanner").innerHTML=`<div class="banner bn-warn">最近一次记账提交：<b>${escapeHtml(r.run_id)}</b>（${escapeHtml(dtTxt)}，状态：${escapeHtml(r.status)}）。同一 run_id 不会重复写回。</div>`;
 }
 // ---------- 自动通道（Slice 3 / v0.4.0）：bridge 直连 → 下载兜底 → 手动 ----------
 const BRIDGE_URL = window.__BRIDGE_URL__ || "http://127.0.0.1:8788";
@@ -1688,7 +1822,9 @@ async function bridgeSubmit(payload){
     const r=await fetch(BRIDGE_URL+"/submit",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(payload),signal:ctl.signal});
     clearTimeout(t);
-    if(!r.ok) return null; const j=await r.json(); return j&&j.ok?j:null;
+    const j=await r.json().catch(()=>null);
+    if(!j || typeof j !== "object") return null;
+    return (j.ok || j.error === "snapshot_mismatch" || j.error === "conflict") ? j : null;
   }catch(e){ return null; }
 }
 function lastPayloadB64Decode(){
@@ -1705,7 +1841,7 @@ function downloadWritebackFile(payload, rid){
     if(!payload) payload=lastPayloadB64Decode();
     const blob=new Blob([JSON.stringify(payload||{})],{type:"application/json"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
-    a.download="hajimi-writeback-"+(rid||"manual")+".json";
+    a.download="hajimi-writeback-"+safeFilenamePart(rid)+".json";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),5000);
     return true;
@@ -1757,11 +1893,11 @@ function startQueuePoll(run_id){
       const run = j.run;
       if(run && run.state === "done"){
         clearInterval(pollTimer); pollTimer = null;
-        setQState(`✅ <b>已写回腾讯文档</b> · ${run_id} · ${run.at}｜总览数据自动发布更新中（约 1–2 分钟），刷新页面即最新`, "bn-ok");
+        setQState(`✅ <b>已写回腾讯文档</b> · ${escapeHtml(run_id)} · ${escapeHtml(run.at)}｜总览数据自动发布更新中（约 1–2 分钟），刷新页面即最新`, "bn-ok");
         const runs = getRuns(); if(runs.length){ runs[runs.length-1].status = "已写回"; setRuns(runs); showRunBanner(); }
       } else if(run && run.state === "failed"){
         clearInterval(pollTimer); pollTimer = null;
-        setQState(`⚠ <b>写回失败</b> · ${run_id} · 快照已保留，回 WorkBuddy 说「同步」重试`, "bn-warn");
+        setQState(`⚠ <b>写回失败</b> · ${escapeHtml(run_id)} · 快照已保留，回 WorkBuddy 说「同步」重试`, "bn-warn");
         const runs = getRuns(); if(runs.length){ runs[runs.length-1].status = "写回失败"; setRuns(runs); showRunBanner(); }
       } else if(run && run.state === "processing"){
         if(!pollStart) pollStart = Date.now();
@@ -1774,10 +1910,10 @@ function startQueuePoll(run_id){
 function renderQueuePanel(channel, run_id, j){
   // v0.8.2：确认后只显示一个动态状态块（提交→写回→完成），细节收进状态本身
   if(channel==="bridge"){
-    $("queuePanel").innerHTML=`<div class="banner bn-ok" style="margin-top:10px" id="qstate">✅ <b>已提交</b> · ${run_id} · 预计 1 分钟内开始写回（写回约需 2–3 分钟），无需在本页等待</div>`;
+    $("queuePanel").innerHTML=`<div class="banner bn-ok" style="margin-top:10px" id="qstate">✅ <b>已提交</b> · ${escapeHtml(run_id)} · 预计 1 分钟内开始写回（写回约需 2–3 分钟），无需在本页等待</div>`;
     $("okBanner").style.display="none";
   }else if(channel==="download"){
-    $("queuePanel").innerHTML=`<div class="banner bn-ok" style="margin-top:10px" id="qstate">✅ <b>已提交</b> · ${run_id} · 写回文件已保存不会丢——回 WorkBuddy 说一句「同步」即可完成写回（下次可先说「启动代理」恢复全自动）</div>`;
+    $("queuePanel").innerHTML=`<div class="banner bn-ok" style="margin-top:10px" id="qstate">✅ <b>已提交</b> · ${escapeHtml(run_id)} · 写回文件已保存不会丢——回 WorkBuddy 说一句「同步」即可完成写回（下次可先说「启动代理」恢复全自动）</div>`;
     $("okBanner").style.display="none";
   }else{
     $("queuePanel").innerHTML=`<div class="banner bn-warn" style="margin-top:10px" id="qstate">⚠ 提交失败 · 请用下方备用通道复制指令</div>`;
@@ -1797,7 +1933,7 @@ async function refreshQueueBanner(){
   if(h){
     const pendingN=(h.queue&&h.queue.pending)||0;
     let line=`⚡ 自动提交通道在线${pendingN?`（队列待领取 ${pendingN} 条）`:""}`;
-    if(runSt) line+=` ｜ 最近一次 ${runSt.run_id}：<b>${runSt.summary}</b>（${runSt.at}）`;
+    if(runSt) line+=` ｜ 最近一次 ${escapeHtml(runSt.run_id)}：<b>${escapeHtml(runSt.summary)}</b>（${escapeHtml(runSt.at)}）`;
     html=`<div class="banner bn-ok">${line}</div>`;
   }else{
     html=`<div class="banner bn-info">自动提交通道离线：确认后将生成写回文件，交给我同步即可。</div>`;
@@ -1826,7 +1962,7 @@ function updateConfirm(c){
     if(dser == null){
       $("confirmHint").innerHTML = "请先填写记账日期";
     } else if(!dateOk){
-      $("confirmHint").innerHTML = `记账日期（${dstr}）不晚于上次记账（${serialStr(S.B4)}）——该日期已记录过，请改为更晚的日期`;
+      $("confirmHint").innerHTML = `记账日期（${escapeHtml(dstr)}）不晚于上次记账（${escapeHtml(serialStr(S.B4))}）——该日期已记录过，请改为更晚的日期`;
     } else if(!reqOk){
       $("confirmHint").innerHTML = "必填项未填：<b>D32（网商银行总现金）</b>、<b>H21（支付宝总资产）</b>不能为空（合法的 0 请显式输入 0）";
     } else if(!naOk){
@@ -1838,7 +1974,7 @@ function updateConfirm(c){
     } else if(!tradeOk){
       $("confirmHint").innerHTML = '存在无效或重复的交易（见交易区提示）';
     } else if(needAck){
-      $("confirmHint").innerHTML = '行情需人工确认 → <span class="link" id="gotoAck">点此去勾选行情确认框</span>';
+      $("confirmHint").innerHTML = '行情需人工确认 → <span class="link" id="gotoAck" role="button" tabindex="0">点此去勾选行情确认框</span>';
     }
   }
 }
@@ -1853,12 +1989,16 @@ document.addEventListener("click", e => {
 // ---------- v1.4.0：提交前复核弹窗（软校验偏差时给用户一次「回去复核 / 仍然提交」的机会） ----------
 function showReviewDialog(soft, onContinue){
   const old = $("reviewOv"); if(old) old.remove();
+  const prevFocus = document.activeElement;
   const ov = document.createElement("div");
   ov.id = "reviewOv";
+  ov.setAttribute("role", "dialog");
+  ov.setAttribute("aria-modal", "true");
+  ov.setAttribute("aria-label", "提交前请复核");
   ov.style.cssText = "position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px";
-  const items = soft.map(x => `<li style="margin:6px 0;line-height:1.5"><b>${x.k}</b>：${x.info || ""}
-      <span style="color:#b45309;font-weight:600">偏差 ${(Math.abs(x.v) * 100).toFixed(2)}%</span>
-      <span class="sub" style="color:#6b7280">（容差 ${(x.tol * 100).toFixed(0)}%）</span></li>`).join("");
+  const items = soft.map(x => `<li style="margin:6px 0;line-height:1.5"><b>${escapeHtml(x.k)}</b>：${escapeHtml(x.info || "")}
+      <span style="color:#b45309;font-weight:600">偏差 ${(Math.abs(toFiniteNum(x.v) ?? 0) * 100).toFixed(2)}%</span>
+      <span class="sub" style="color:#6b7280">（容差 ${((toFiniteNum(x.tol) ?? 0) * 100).toFixed(0)}%）</span></li>`).join("");
   ov.innerHTML = `
     <div style="background:#fff;border-radius:12px;max-width:620px;width:100%;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.25)">
       <div style="font-size:16px;font-weight:700;margin-bottom:6px">提交前请复核</div>
@@ -1868,13 +2008,19 @@ function showReviewDialog(soft, onContinue){
         写入腾讯文档时以<b>手填值</b>为准；行情Σ 只用于核对。若确认手填无误，可直接提交。
       </div>
       <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
-        <button id="rvBack" style="padding:8px 16px;border:1px solid #d1d5db;background:#fff;border-radius:8px;cursor:pointer;font-size:13px">← 回去复核</button>
-        <button id="rvGo" style="padding:8px 16px;border:0;background:#2563eb;color:#fff;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600">仍然提交</button>
+        <button type="button" id="rvBack" style="padding:8px 16px;border:1px solid #d1d5db;background:#fff;border-radius:8px;cursor:pointer;font-size:13px">← 回去复核</button>
+        <button type="button" id="rvGo" style="padding:8px 16px;border:0;background:#2563eb;color:#fff;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600">仍然提交</button>
       </div>
     </div>`;
+  const closeOv = () => {
+    ov.remove();
+    if(prevFocus && typeof prevFocus.focus === "function") prevFocus.focus();
+  };
   document.body.appendChild(ov);
-  ov.querySelector("#rvBack").onclick = () => ov.remove();
-  ov.querySelector("#rvGo").onclick = () => { ov.remove(); onContinue(); };
+  ov.addEventListener("click", e => { if(e.target === ov) closeOv(); });
+  ov.querySelector("#rvBack").onclick = closeOv;
+  ov.querySelector("#rvGo").onclick = () => { closeOv(); onContinue(); };
+  ov.querySelector("#rvBack").focus();
 }
 
 function doConfirm(i, c){
@@ -1944,6 +2090,7 @@ $("btnVoid").onclick=async()=>{
       else note=(j&&(j.message||j.error))||"取消失败";
     }catch(e){ note="本地代理离线，无法确认取消状态"; }
   }
+  if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
   if(last) last.status = cancelled ? "已作废（已取消队列任务）" : "已作废（本地标记；"+(note||"代理离线")+"，队列中该任务仍可能执行）";
   setRuns(runs);
   $("payloadArea").style.display="none"; $("confirmArea").style.display="block";
@@ -1997,8 +2144,20 @@ const POS = DATA.POSITIONS || null;
 const EVENTS = DATA.EVENTS || [];
 const V141 = { overrides:{}, lastCheck:null, histIdx:null };
 const OVR_KEY = "hjm.v141.overrides";
-function loadOvr(){ try { V141.overrides = JSON.parse(localStorage.getItem(OVR_KEY) || "{}") || {}; } catch(e){ V141.overrides = {}; } }
-function saveOvr(){ try { localStorage.setItem(OVR_KEY, JSON.stringify(V141.overrides)); } catch(e){} }
+function sanitizeOverrides(raw){
+  const out = Object.create(null);
+  if(!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const known = POS && Array.isArray(POS.items) ? new Set(POS.items.map(it => it.id)) : null;
+  Object.keys(raw).forEach(k => {
+    if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+    if(known && !known.has(k)) return;
+    const v = toFiniteNum(raw[k]);
+    if(v != null && v >= 0) out[k] = v;
+  });
+  return out;
+}
+function loadOvr(){ try { V141.overrides = sanitizeOverrides(JSON.parse(safeStorageGet(OVR_KEY) || "{}")); } catch(e){ V141.overrides = Object.create(null); } }
+function saveOvr(){ safeStorageSet(OVR_KEY, JSON.stringify(V141.overrides)); }
 loadOvr();
 
 const ID_OF_NAME = {
@@ -2012,9 +2171,10 @@ const CODE_OF_ID = {};
 if(POS) POS.items.forEach(it => CODE_OF_ID[it.id] = it.code);
 
 function money(v, cur){
-  if(v==null || isNaN(v)) return "—";
-  const s = Math.abs(v) >= 10000 ? v.toLocaleString("zh-CN",{maximumFractionDigits:0})
-                                 : v.toLocaleString("zh-CN",{maximumFractionDigits:2});
+  const nv = toFiniteNum(v);
+  if(nv == null) return "—";
+  const s = Math.abs(nv) >= 10000 ? nv.toLocaleString("zh-CN",{maximumFractionDigits:0})
+                                  : nv.toLocaleString("zh-CN",{maximumFractionDigits:2});
   return (cur==="USD" ? "$" : cur==="HKD" ? "HK$" : "¥") + s;
 }
 function priceOf(item){
@@ -2077,9 +2237,9 @@ function renderLedger(){
     const pct = sum ? (r.mv / sum * 100) : 0;
     const bdg = r.kind === "mmf" ? '<span class="bdg mmf">货基</span>' : "";
     const ov  = r.ovr ? '<span class="bdg ovr">已改基线</span>' : "";
-    return `<tr data-id="${r.id}">
-      <td class="nm">${esc(r.name)}<span class="cd">${r.code}</span>${bdg}${ov}</td>
-      <td class="shr"><input type="number" step="any" class="ledgerSh" data-id="${r.id}" value="${r.sh}"${r.ovr?' data-dirty="1"':''}></td>
+    return `<tr data-id="${esc(r.id)}">
+      <td class="nm">${esc(r.name)}<span class="cd">${esc(r.code)}</span>${bdg}${ov}</td>
+      <td class="shr"><input type="number" step="any" class="ledgerSh" data-id="${esc(r.id)}" value="${esc(r.sh)}"${r.ovr?' data-dirty="1"':''}></td>
       <td class="num">${r.px != null ? (+r.px).toFixed(2) : "—"}</td>
       <td class="num">${money(r.mv, "CNY").replace("¥","")}</td>
       <td class="num">${pct.toFixed(1)}%</td></tr>`;
@@ -2106,7 +2266,11 @@ function renderLedger(){
     inp.addEventListener("input", e => {
       const id = e.target.dataset.id, v = e.target.value.trim();
       if(v === ""){ delete V141.overrides[id]; e.target.classList.remove("dirty"); }
-      else { V141.overrides[id] = Number(v); e.target.classList.add("dirty"); }
+      else {
+        const nv = toFiniteNum(v);
+        if(nv == null || nv < 0) return;
+        V141.overrides[id] = nv; e.target.classList.add("dirty");
+      }
       saveOvr();
       renderLedger(); syncLedgerToD();
     });
@@ -2118,7 +2282,7 @@ function renderLedger(){
     ovr.className = "hint";
     ovr.style.cssText = "margin-top:6px;color:#b45309";
     ovr.innerHTML = `已手工覆盖 <b>${nOvr}</b> 项股数（相当于改基线，标橙留痕）。
-      <span class="link" id="clearOvr" style="text-decoration:underline;cursor:pointer;font-weight:600">全部恢复为自动推导</span>`;
+      <span class="link" id="clearOvr" role="button" tabindex="0" style="text-decoration:underline;cursor:pointer;font-weight:600">全部恢复为自动推导</span>`;
     box.appendChild(ovr);
     ovr.querySelector("#clearOvr").addEventListener("click", () => {
       V141.overrides = {}; saveOvr(); renderLedger(); syncLedgerToD();
@@ -2192,8 +2356,8 @@ function runChecks(){
   out.push(cmp("港股市值", hkL, hkIn, "HK$"));
   out.push(cmp("美股+SGOV", usL, usIn, "US$"));
 
-  const f5=Number(i.F5), f6=Number(i.F6), f7=Number(i.F7);
-  if(f5 && f6 && f7){
+  const f5=toFiniteNum(i.F5), f6=toFiniteNum(i.F6), f7=toFiniteNum(i.F7);
+  if(f5 > 0 && f6 > 0 && f7 > 0){
     const implied = f5 * f6, dev = Math.abs(implied - f7) / f7;
     out.push(dev <= 0.005
       ? {lvl:"pass", t:`汇率闭合一致（${implied.toFixed(4)} vs ${f7}）`, m:"F5×F6 ≈ F7"}
@@ -2201,9 +2365,10 @@ function runChecks(){
   }
 
   const prev = EVENTS.length ? EVENTS[EVENTS.length-1] : null;
-  const tot = c && c.B6 ? c.B6 : 0;
-  if(prev && tot){
-    const d = tot - prev.total, p = Math.abs(d)/prev.total;
+  const tot = toFiniteNum(c && c.B6) ?? 0;
+  const prevTot = toFiniteNum(prev && prev.total);
+  if(prev && prevTot > 0 && tot > 0){
+    const d = tot - prevTot, p = Math.abs(d)/prevTot;
     out.push(p <= 0.10
       ? {lvl:"pass", t:`跨周变动 ${(p*100).toFixed(1)}%，正常`, m:`本周 ¥${tot.toFixed(0)} ｜ 上期 ¥${prev.total.toFixed(0)}（${prev.date}）`}
       : {lvl:"warn", t:`跨周变动 ${(p*100).toFixed(1)}%，偏离较大`, m:`本周 ¥${tot.toFixed(0)} vs 上期 ¥${prev.total.toFixed(0)}｜确认是否有大额转入/转出，或小数点错位`});
@@ -2242,39 +2407,66 @@ function renderHistory(){
   const list = EVENTS.slice().reverse();
   if(V141.histIdx == null) V141.histIdx = list[0].serial;
   rail.innerHTML = list.map(e => {
-    const on = e.serial === V141.histIdx ? " on" : "";
-    return `<div class="hm-ev${on}" data-s="${e.serial}">
-      <div class="d">${e.date} <span style="font-weight:400;color:var(--sub)">${e.label||""}</span></div>
-      <div class="t">#${e.n} · ${(e.recorded_at||"").slice(5)}</div>
-      <div class="v">¥${e.total.toLocaleString("zh-CN",{maximumFractionDigits:0})}</div>
+    const isOn = e.serial === V141.histIdx;
+    return `<div class="hm-ev${isOn ? " on" : ""}" role="tab" tabindex="${isOn ? "0" : "-1"}" aria-selected="${isOn ? "true" : "false"}" data-s="${esc(e.serial)}">
+      <div class="d">${esc(e.date)} <span style="font-weight:400;color:var(--sub)">${esc(e.label||"")}</span></div>
+      <div class="t">#${esc(e.n)} · ${esc(String(e.recorded_at||"").slice(5))}</div>
+      <div class="v">¥${fmt0(e.total)}</div>
     </div>`;
   }).join("");
-  rail.querySelectorAll(".hm-ev").forEach(el => el.addEventListener("click", () => {
-    V141.histIdx = Number(el.dataset.s); renderHistory();
-  }));
+  const railTabs = [...rail.querySelectorAll(".hm-ev")];
+  railTabs.forEach((el, idx) => {
+    const activate = () => { V141.histIdx = Number(el.dataset.s); renderHistory(); };
+    el.addEventListener("click", activate);
+    el.addEventListener("keydown", ev => {
+      if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); activate(); }
+      else if(ev.key === "ArrowDown" || ev.key === "ArrowRight"){
+        ev.preventDefault();
+        const next = railTabs[(idx + 1) % railTabs.length];
+        V141.histIdx = Number(next.dataset.s); renderHistory();
+        const focusEl = rail.querySelector(`.hm-ev[data-s="${V141.histIdx}"]`); if(focusEl) focusEl.focus();
+      } else if(ev.key === "ArrowUp" || ev.key === "ArrowLeft"){
+        ev.preventDefault();
+        const prev = railTabs[(idx - 1 + railTabs.length) % railTabs.length];
+        V141.histIdx = Number(prev.dataset.s); renderHistory();
+        const focusEl = rail.querySelector(`.hm-ev[data-s="${V141.histIdx}"]`); if(focusEl) focusEl.focus();
+      } else if(ev.key === "Home"){
+        ev.preventDefault();
+        V141.histIdx = Number(railTabs[0].dataset.s); renderHistory();
+        const focusEl = rail.querySelector(`.hm-ev[data-s="${V141.histIdx}"]`); if(focusEl) focusEl.focus();
+      } else if(ev.key === "End"){
+        ev.preventDefault();
+        V141.histIdx = Number(railTabs[railTabs.length - 1].dataset.s); renderHistory();
+        const focusEl = rail.querySelector(`.hm-ev[data-s="${V141.histIdx}"]`); if(focusEl) focusEl.focus();
+      }
+    });
+  });
 
   const e = list.find(x => x.serial === V141.histIdx) || list[0];
-  const cls = e.delta > 0 ? "up" : "down";
+  const eDelta = toFiniteNum(e.delta);
+  const cls = eDelta != null && eDelta > 0 ? "up" : (eDelta != null && eDelta < 0 ? "down" : "");
+  const eCons = toFiniteNum(e.consume) ?? 0;
+  const eInv = toFiniteNum(e.inv_change) ?? 0;
   let html = `<div class="hm-kpis">
-    <div class="hm-kpi"><div class="k">总资产</div><div class="v">¥${e.total.toLocaleString("zh-CN",{maximumFractionDigits:0})}</div></div>
-    <div class="hm-kpi"><div class="k">净资产</div><div class="v">¥${e.net.toLocaleString("zh-CN",{maximumFractionDigits:0})}</div></div>
-    <div class="hm-kpi"><div class="k">较上次变化</div><div class="v ${cls}">${e.delta>0?"+":""}${e.delta.toLocaleString("zh-CN",{maximumFractionDigits:0})}</div></div>
-    <div class="hm-kpi"><div class="k">本期消费 / 理财收益</div><div class="v">${(e.consume||0).toFixed(0)} / ${(e.inv_change||0).toFixed(0)}</div></div>
+    <div class="hm-kpi"><div class="k">总资产</div><div class="v">¥${fmt0(e.total)}</div></div>
+    <div class="hm-kpi"><div class="k">净资产</div><div class="v">¥${fmt0(e.net)}</div></div>
+    <div class="hm-kpi"><div class="k">较上次变化</div><div class="v ${cls}">${eDelta != null && eDelta > 0 ? "+" : ""}${fmt0(eDelta)}</div></div>
+    <div class="hm-kpi"><div class="k">本期消费 / 理财收益</div><div class="v">${eCons.toFixed(0)} / ${eInv.toFixed(0)}</div></div>
   </div>`;
 
-  if(e.date_fix) html += `<div class="hm-fix"><b>日期校正</b> · 原记 ${e.date} → 实为 ${e.date_fix.fixed_date}<br><span style="color:#92400e">${esc(e.date_fix.reason)}</span></div>`;
+  if(e.date_fix) html += `<div class="hm-fix"><b>日期校正</b> · 原记 ${esc(e.date)} → 实为 ${esc(e.date_fix.fixed_date)}<br><span style="color:#92400e">${esc(e.date_fix.reason)}</span></div>`;
   (e.corrections||[]).forEach(c => {
     html += `<div class="hm-fix"><b>事后修正</b> · ${esc(c.at)} ｜ ${esc(c.label)} ${esc(c.field)}
-      从 <b>${c.from}</b> 改为 <b>${c.to}</b><br><span style="color:#92400e">${esc(c.reason)}</span></div>`;
+      从 <b>${esc(c.from)}</b> 改为 <b>${esc(c.to)}</b><br><span style="color:#92400e">${esc(c.reason)}</span></div>`;
   });
-  if(e.total_before_fix) html += `<div class="hm-fix">修正前总资产曾为 <b>¥${e.total_before_fix.toLocaleString("zh-CN",{maximumFractionDigits:2})}</b>（多计部分已冲回）</div>`;
+  if(toFiniteNum(e.total_before_fix) != null) html += `<div class="hm-fix">修正前总资产曾为 <b>¥${fmt(e.total_before_fix)}</b>（多计部分已冲回）</div>`;
   if(e.note) html += `<div class="hm-note">${esc(e.note)}</div>`;
 
   (e.trades||[]).forEach(t => {
     html += `<div class="hm-fix" style="background:#f0fdf4;border-color:#86efac">
-      <b style="color:#15803d">本周交易</b> · ${esc(t.market==="us"?"美股":"港股")} ${esc(t.name||"")}
-      ${t.shares?`${t.shares} 股`:""} ${t.buy_price?`@ ${t.buy_price}`:""}
-      ${t.sell_price?`→ 卖出 @ ${t.sell_price}`:""}
+      <b style="color:#15803d">本周交易</b> · ${esc(t.market==="us"?"美股":t.market==="cn"?"A股":"港股")} ${esc(t.name||"")}
+      ${t.shares?`${esc(t.shares)} 股`:""} ${t.buy_price?`@ ${esc(t.buy_price)}`:""}
+      ${t.sell_price?`→ 卖出 @ ${esc(t.sell_price)}`:""}
       ${t.note?`<br><span style="color:#166534">${esc(t.note)}</span>`:""}</div>`;
   });
 
@@ -2290,15 +2482,47 @@ function renderHistory(){
   $("histCount").textContent = `${EVENTS.length} 次记账`;
 }
 
-function openHist(){ $("histMask").classList.add("show"); $("histModal").classList.add("show"); renderHistory(); }
-function closeHist(){ $("histMask").classList.remove("show"); $("histModal").classList.remove("show"); }
+let _histReturnFocus = null;
+function openHist(){
+  _histReturnFocus = document.activeElement;
+  $("histMask").classList.add("show"); $("histModal").classList.add("show"); renderHistory();
+  const closeBtn = $("btnHistClose"); if(closeBtn) closeBtn.focus();
+}
+function closeHist(){
+  if(!$("histModal").classList.contains("show")) return;
+  $("histMask").classList.remove("show"); $("histModal").classList.remove("show");
+  if(_histReturnFocus && typeof _histReturnFocus.focus === "function") _histReturnFocus.focus();
+  _histReturnFocus = null;
+}
 
 /* ---------- 事件绑定 ---------- */
 if($("btnHist"))      $("btnHist").addEventListener("click", openHist);
 if($("btnHistClose")) $("btnHistClose").addEventListener("click", closeHist);
 if($("histMask"))     $("histMask").addEventListener("click", closeHist);
-document.addEventListener("keydown", e => { if(e.key === "Escape") closeHist(); });
-if($("checkHead"))    $("checkHead").addEventListener("click", () => $("checkBar").classList.toggle("open"));
+document.addEventListener("keydown", e => {
+  if(e.key === "Escape"){
+    const rv = $("reviewOv");
+    if(rv){ const b = rv.querySelector("#rvBack"); if(b) b.click(); else rv.remove(); return; }
+    const hm = $("helpModal");
+    if(hm && hm.style.display !== "none"){ toggleHelp(false); return; }
+    closeHist();
+  }
+  if((e.key === "Enter" || e.key === " ") && e.target && e.target.classList && e.target.classList.contains("link") && e.target.tagName !== "BUTTON" && e.target.tagName !== "A"){
+    e.preventDefault(); e.target.click();
+  }
+});
+if($("checkHead")){
+  const toggleCheck = () => {
+    const open = $("checkBar").classList.toggle("open");
+    $("checkHead").setAttribute("aria-expanded", String(open));
+  };
+  $("checkHead").addEventListener("click", toggleCheck);
+  $("checkHead").addEventListener("keydown", e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); toggleCheck(); } });
+}
+document.querySelectorAll("span.link").forEach(el => {
+  if(!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+  if(!el.hasAttribute("role")) el.setAttribute("role", "button");
+});
 if($("btnMmfFill"))   $("btnMmfFill").addEventListener("click", () => {
   if(V141.mmfSuggest == null) mmfGrow();
   $("f_K4").value = Math.round(V141.mmfSuggest * 100) / 100;
@@ -2332,7 +2556,14 @@ try {
   window.__HJM_SYNC_SHARES__();
   if(Object.keys(lastQuotes).length){ applyQuotes(lastQuotes); refreshAuto(); renderNew(); }
   renderLedger(); mmfGrow(); refreshChecks(); renderHistory();
-  window.__HJM_V141__ = { ledgerRows, sharesOf, runChecks, EVENTS, POS };
+  window.__HJM_V141__ = { ledgerRows, sharesOf, runChecks, EVENTS, POS, sanitizeOverrides, loadOvr };
+  window.__PFA_UTILS__ = {
+    escapeHtml, safeColor, safeFilenamePart, toFiniteNum,
+    fmt, fmtY, fmt0, serialStr, dateCn, toSerial,
+    stackHtml, marketTableHtml, compute, checksPass,
+    tradeValid, tradeIssues, sanitizeTrades, sanitizeIncomeMap, sanitizeRuns,
+    parseQt, parseQuoteTime, buildPayMonths, buildQuoteSnapshot
+  };
 } catch(e){
   console.warn("v1.4.1 初始化部分失败：", e);
 }
