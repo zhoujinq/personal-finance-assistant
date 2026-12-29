@@ -2440,6 +2440,15 @@ function mmfGrow(){
 }
 
 /* ---------- 用台账推算 O3 / O5 ---------- */
+function keepExistingPartialFill(key, marketName, info, derived){
+  if(!info.missing) return false;
+  const el = $("f_" + key);
+  // 0 也是已有输入；数字框中尚未输完的内容同样保留
+  if(el.value === "" && !(el.validity && el.validity.badInput)) return false;
+  $("fillHint").textContent = key + " 未覆盖：台账" + marketName + "有 " + ledgerMissingNote(info.missing)
+    + "，已保留当前值。本次推算为 " + derived + "，结果不完整；如需改用此值，请清空 " + key + " 后重新推算或手动填写。";
+  return true;
+}
 function fillO3(){
   const info = ledgerMarketSummary("hk");
   const v = info.sum + naMv();
@@ -2448,9 +2457,10 @@ function fillO3(){
     return;
   }
   if(!isFinite(v) || v <= 0) return;
+  if(keepExistingPartialFill("O3", "港股", info, Math.round(v))) return;
   $("f_O3").value = Math.round(v);
   try { dArmed = true; refreshAuto(); } catch(e) {}
-  $("fillHint").textContent = `O3 ← 台账港股 ${ledgerHkMv().toFixed(0)} + 代持人德适 ${naMv().toFixed(0)}` + (info.missing ? "（仅为已知市值，" + ledgerMissingNote(info.missing) + "）" : "");
+  $("fillHint").textContent = `O3 ← 台账港股 ${ledgerHkMv().toFixed(0)} + 代持人德适 ${naMv().toFixed(0)}` + (info.missing ? "（仅为已知市值，" + ledgerMissingNote(info.missing) + "；结果不完整，请核对后补全）" : "");
   refreshChecks();
 }
 function fillO5(){
@@ -2462,9 +2472,10 @@ function fillO5(){
   const k5 = Number(($("f_K5")||{}).value || 0);
   const v = info.sum - k5;
   if(!isFinite(v)) return;
+  if(keepExistingPartialFill("O5", "美股", info, Math.round(v * 100) / 100)) return;
   $("f_O5").value = Math.round(v * 100) / 100;
   try { dArmed = true; refreshAuto(); } catch(e) {}
-  $("fillHint").textContent = `O5 ← 台账美股 ${ledgerUsMv().toFixed(2)} − 腾达 K5 ${k5.toFixed(2)}` + (info.missing ? "（仅为已知市值，" + ledgerMissingNote(info.missing) + "）" : "");
+  $("fillHint").textContent = `O5 ← 台账美股 ${ledgerUsMv().toFixed(2)} − 腾达 K5 ${k5.toFixed(2)}` + (info.missing ? "（仅为已知市值，" + ledgerMissingNote(info.missing) + "；结果不完整，请核对后补全）" : "");
   refreshChecks();
 }
 

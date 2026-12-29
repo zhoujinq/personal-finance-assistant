@@ -202,7 +202,7 @@ test("台账回归：缺报价标为未知，与真实零值区分", async t => 
         setup([item("hkA", "hk", 10), item("hkB", "hk", undefined),
                item("usA", "us", 10), item("usB", "us", undefined),
                item("cnA", "cn", undefined)]);
-        k5Dirty = true; field("f_K3", 0); field("f_K5", 0);
+        k5Dirty = true; field("f_K3", 0); field("f_K5", 0); field("f_O3", ""); field("f_O5", "");
         document.getElementById("btnFillO3").click();
         const hkHint = field("fillHint");
         document.getElementById("btnFillO5").click();
