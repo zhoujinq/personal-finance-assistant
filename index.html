@@ -2177,9 +2177,18 @@ function money(v, cur){
                                   : nv.toLocaleString("zh-CN",{maximumFractionDigits:2});
   return (cur==="USD" ? "$" : cur==="HKD" ? "HK$" : "¥") + s;
 }
+function ledgerPrice(v){
+  if(typeof v !== "number" && typeof v !== "string") return null;
+  const n = toFiniteNum(v);
+  return n != null && n >= 0 ? n : null;
+}
 function priceOf(item){
-  const q = quoteByCode(item.code);
-  return q && q.price ? q.price : item.price;
+  // 0 是有效报价；只有缺失或无效报价才回退到下一个价格来源
+  for(const q of [lastQuotes && lastQuotes[item.code], Q && Q.quotes && Q.quotes[item.code]]){
+    const p = q ? ledgerPrice(q.price) : null;
+    if(p != null) return p;
+  }
+  return ledgerPrice(item.price);
 }
 function baseOf(id){
   if(!POS) return 0;
@@ -2229,8 +2238,51 @@ function ledgerRows(){
   if(!POS) return [];
   return POS.items.map(it => {
     const px = priceOf(it), sh = sharesOf(it.id);
-    return {...it, px, sh, mv: px ? px * sh : 0, ovr: V141.overrides[it.id] != null};
+    // 零持仓的市值确定为 0；有持仓但缺报价时，市值未知
+    const value = sh === 0 ? 0 : px == null ? NaN : px * sh;
+    const mv = Number.isFinite(value) ? (value === 0 ? 0 : value) : null;
+    return {...it, px, sh, mv, ovr: V141.overrides[it.id] != null};
   });
+}
+
+function ledgerSummary(rows){
+  let sum = 0, missing = 0, known = 0;
+  rows.forEach(r => {
+    if(r.mv == null) missing++;
+    else { sum += r.mv; known++; }
+  });
+  return {sum, missing, unknown: missing > 0 && known === 0};
+}
+function ledgerMarketSummary(market, rows = ledgerRows()){
+  return ledgerSummary(rows.filter(r => r.market === market));
+}
+function ledgerMissingNote(missing){
+  return missing ? missing + " 项市值未知，未计入合计" : "";
+}
+function ledgerTotalHtml(label, summary){
+  if(!summary.missing) return label;
+  const pct = !summary.unknown && summary.sum ? "；占比仅按已知市值计算" : "";
+  return esc(summary.unknown ? label : label.replace(/合计$/, "已知小计")) +
+    '<div style="font-size:11px;font-weight:400;color:#b45309;min-width:120px">' +
+    esc(ledgerMissingNote(summary.missing) + pct) + "</div>";
+}
+function ledgerTotalText(summary, digits){
+  return summary.unknown ? "未知" : summary.sum.toFixed(digits);
+}
+function ledgerPctText(r, sum){
+  if(r.mv == null) return "—";
+  return (sum ? r.mv / sum * 100 : 0).toFixed(1) + "%";
+}
+function ledgerUsSplitHtml(rows){
+  const us = rows.filter(r => r.market === "us");
+  const stocks = ledgerSummary(us.filter(r => r.kind !== "mmf"));
+  const funds = ledgerSummary(us.filter(r => r.kind === "mmf"));
+  const all = ledgerSummary(us);
+  const fmtPart = x => x.unknown ? "未知" : "$" + x.sum.toFixed(2);
+  const note = all.missing
+    ? '<div style="color:#b45309">美股个股 ' + stocks.missing + ' 项、SGOV ' + funds.missing + ' 项市值未知，未计入合计。</div>'
+    : "";
+  return '美股个股 <b>' + fmtPart(stocks) + '</b> ＋ SGOV <b>' + fmtPart(funds) + '</b> ＝ ' + fmtPart(all) + note;
 }
 
 function renderLedger(){
@@ -2240,39 +2292,38 @@ function renderLedger(){
   const rows = ledgerRows();
   const hk = rows.filter(r => r.market === "hk");
   const us = rows.filter(r => r.market === "us");
-  const hkSum = hk.reduce((a,b)=>a+b.mv,0);
-  const usSum = us.reduce((a,b)=>a+b.mv,0);
-  const usStock = us.filter(r=>r.kind!=="mmf").reduce((a,b)=>a+b.mv,0);
+  const hkInfo = ledgerSummary(hk), usInfo = ledgerSummary(us);
+  const hkSum = hkInfo.sum, usSum = usInfo.sum;
   const cn = rows.filter(r => r.market === "cn");
-  const cnSum = cn.reduce((a,b)=>a+b.mv,0);
+  const cnInfo = ledgerSummary(cn);
+  const cnSum = cnInfo.sum;
   const line = (r, sum) => {
-    const pct = sum ? (r.mv / sum * 100) : 0;
     const bdg = r.kind === "mmf" ? '<span class="bdg mmf">货基</span>' : "";
     const ov  = r.ovr ? '<span class="bdg ovr">已改基线</span>' : "";
     return `<tr data-id="${esc(r.id)}">
       <td class="nm">${esc(r.name)}<span class="cd">${esc(r.code)}</span>${bdg}${ov}</td>
       <td class="shr"><input type="number" step="any" class="ledgerSh" data-id="${esc(r.id)}" value="${esc(r.sh)}"${r.ovr?' data-dirty="1"':''}></td>
-      <td class="num">${r.px != null ? (+r.px).toFixed(2) : "—"}</td>
-      <td class="num ledgerMv">${money(r.mv, "CNY").replace("¥","")}</td>
-      <td class="num ledgerPct">${pct.toFixed(1)}%</td></tr>`;
+      <td class="num ledgerPx">${r.px != null ? r.px.toFixed(2) : "未知"}</td>
+      <td class="num ledgerMv">${r.mv == null ? "未知" : money(r.mv, "CNY").replace("¥","")}</td>
+      <td class="num ledgerPct">${ledgerPctText(r, sum)}</td></tr>`;
   };
   box.innerHTML = `<table class="ledger">
     <thead><tr><th>标的</th><th>股数</th><th class="num">现价</th><th class="num">市值</th><th class="num">占比</th></tr></thead>
     <tbody>
       <tr class="grp"><td colspan="5">港股 · ${hk.length} 只</td></tr>
       ${hk.map(r=>line(r,hkSum)).join("") || '<tr><td colspan="5" class="mut" style="padding:8px">无</td></tr>'}
-      <tr class="tot" data-tot="hk"><td>港股合计</td><td></td><td></td><td class="num">${hkSum.toFixed(0)}</td><td class="num">HKD</td></tr>
+      <tr class="tot" data-tot="hk"><td>${ledgerTotalHtml("港股合计",hkInfo)}</td><td></td><td></td><td class="num">${ledgerTotalText(hkInfo,0)}</td><td class="num">HKD</td></tr>
       <tr class="grp"><td colspan="5">美股 · ${us.length} 只（含 SGOV 货基）</td></tr>
       ${us.map(r=>line(r,usSum)).join("") || '<tr><td colspan="5" class="mut" style="padding:8px">无</td></tr>'}
-      <tr class="tot" data-tot="us"><td>美股合计</td><td></td><td></td><td class="num">${usSum.toFixed(2)}</td><td class="num">USD</td></tr>
+      <tr class="tot" data-tot="us"><td>${ledgerTotalHtml("美股合计",usInfo)}</td><td></td><td></td><td class="num">${ledgerTotalText(usInfo,2)}</td><td class="num">USD</td></tr>
       <tr class="grp"><td colspan="5">A股券商（广发）· ${cn.length} 只 · 股数来自台账</td></tr>
       ${cn.map(r=>line(r,cnSum)).join("") || '<tr><td colspan="5" class="mut" style="padding:8px">无</td></tr>'}
-      <tr class="tot" data-tot="cn"><td>A股券商合计</td><td></td><td></td><td class="num">${cnSum.toFixed(2)}</td><td class="num">CNY</td></tr>
+      <tr class="tot" data-tot="cn"><td>${ledgerTotalHtml("A股券商合计",cnInfo)}</td><td></td><td></td><td class="num">${ledgerTotalText(cnInfo,2)}</td><td class="num">CNY</td></tr>
       ${naMv() ? `<tr class="grp"><td colspan="5">代持（不计入我的持仓）</td></tr>
       <tr><td class="nm mut">德适-B<span class="cd">hk02526</span></td><td class="num mut">${NA_SHARES}</td>
       <td class="num mut">${(naMv()/NA_SHARES).toFixed(2)}</td><td class="num mut">${naMv().toFixed(0)}</td><td class="num mut">扣减</td></tr>` : ""}
     </tbody></table>
-    <div class="hint" id="ledgerUsSplit" style="margin-top:6px">美股个股 <b>$${usStock.toFixed(2)}</b> ＋ SGOV <b>$${(usSum-usStock).toFixed(2)}</b> ＝ $${usSum.toFixed(2)}</div>`;
+    <div class="hint" id="ledgerUsSplit" style="margin-top:6px">${ledgerUsSplitHtml(rows)}</div>`;
 
   box.querySelectorAll("input.ledgerSh").forEach(inp => {
     inp.addEventListener("input", e => {
@@ -2313,25 +2364,24 @@ function renderLedger(){
   const lm = $("ledgerMeta"); if(lm) lm.textContent = POS.quote_fetched_at ? `行情 ${POS.quote_fetched_at}` : "";
 }
 
-function ledgerHkMv(){ return ledgerRows().filter(r=>r.market==="hk").reduce((a,b)=>a+b.mv,0); }
-function ledgerUsMv(){ return ledgerRows().filter(r=>r.market==="us").reduce((a,b)=>a+b.mv,0); }
+function ledgerHkMv(){ return ledgerMarketSummary("hk").sum; }
+function ledgerUsMv(){ return ledgerMarketSummary("us").sum; }
 
 // 编辑中只刷新市值、占比与合计，保留正在输入的股数框和焦点
 function paintLedgerComputed(){
   const box = $("ledgerTable");
   if(!box || !POS) return;
   const rows = ledgerRows();
-  const sumOf = m => rows.filter(r => r.market === m).reduce((a,b)=>a+b.mv,0);
-  const sums = { hk: sumOf("hk"), us: sumOf("us"), cn: sumOf("cn") };
+  const infos = { hk: ledgerMarketSummary("hk", rows), us: ledgerMarketSummary("us", rows), cn: ledgerMarketSummary("cn", rows) };
+  const sums = { hk: infos.hk.sum, us: infos.us.sum, cn: infos.cn.sum };
   const byId = new Map(rows.map(r => [String(r.id), r]));
   box.querySelectorAll("tr[data-id]").forEach(tr => {
     const r = byId.get(String(tr.dataset.id));
     if(!r) return;
     const sum = sums[r.market] || 0;
-    const pct = sum ? (r.mv / sum * 100) : 0;
     const mv = tr.querySelector(".ledgerMv"), pc = tr.querySelector(".ledgerPct");
-    if(mv) mv.textContent = money(r.mv, "CNY").replace("¥","");
-    if(pc) pc.textContent = pct.toFixed(1) + "%";
+    if(mv) mv.textContent = r.mv == null ? "未知" : money(r.mv, "CNY").replace("¥","");
+    if(pc) pc.textContent = ledgerPctText(r, sum);
     const nm = tr.querySelector("td.nm");
     if(nm){
       const badge = nm.querySelector(".bdg.ovr");
@@ -2339,16 +2389,16 @@ function paintLedgerComputed(){
       else if(!r.ovr && badge) badge.remove();
     }
   });
-  const txt = { hk: sums.hk.toFixed(0), us: sums.us.toFixed(2), cn: sums.cn.toFixed(2) };
+  const labels = { hk: "港股合计", us: "美股合计", cn: "A股券商合计" };
   box.querySelectorAll("tr.tot[data-tot]").forEach(tr => {
+    const m = tr.dataset.tot;
+    if(!hasOwn(infos, m)) return;
+    tr.children[0].innerHTML = ledgerTotalHtml(labels[m], infos[m]);
     const cell = tr.children[3];
-    if(cell && txt[tr.dataset.tot] != null) cell.textContent = txt[tr.dataset.tot];
+    if(cell) cell.textContent = ledgerTotalText(infos[m], m === "hk" ? 0 : 2);
   });
   const split = box.querySelector("#ledgerUsSplit");
-  if(split){
-    const usStock = rows.filter(r => r.market === "us" && r.kind !== "mmf").reduce((a,b)=>a+b.mv,0);
-    split.innerHTML = `美股个股 <b>$${usStock.toFixed(2)}</b> ＋ SGOV <b>$${(sums.us-usStock).toFixed(2)}</b> ＝ $${sums.us.toFixed(2)}`;
-  }
+  if(split) split.innerHTML = ledgerUsSplitHtml(rows);
 }
 // 编辑中不整表重绘，但「已手工覆盖」提示与清除入口要随覆盖数量同步出现/消失
 function syncOverrideHint(){
@@ -2391,20 +2441,30 @@ function mmfGrow(){
 
 /* ---------- 用台账推算 O3 / O5 ---------- */
 function fillO3(){
-  const v = ledgerHkMv() + naMv();
+  const info = ledgerMarketSummary("hk");
+  const v = info.sum + naMv();
+  if(info.unknown || ((!isFinite(v) || v <= 0) && info.missing)){
+    $("fillHint").textContent = "O3 未修改：台账港股有 " + ledgerMissingNote(info.missing) + "，无法推算完整市值";
+    return;
+  }
   if(!isFinite(v) || v <= 0) return;
   $("f_O3").value = Math.round(v);
   try { dArmed = true; refreshAuto(); } catch(e) {}
-  $("fillHint").textContent = `O3 ← 台账港股 ${ledgerHkMv().toFixed(0)} + 代持人德适 ${naMv().toFixed(0)}`;
+  $("fillHint").textContent = `O3 ← 台账港股 ${ledgerHkMv().toFixed(0)} + 代持人德适 ${naMv().toFixed(0)}` + (info.missing ? "（仅为已知市值，" + ledgerMissingNote(info.missing) + "）" : "");
   refreshChecks();
 }
 function fillO5(){
+  const info = ledgerMarketSummary("us");
+  if(info.unknown){
+    $("fillHint").textContent = "O5 未修改：台账美股有 " + ledgerMissingNote(info.missing) + "，无法推算完整市值";
+    return;
+  }
   const k5 = Number(($("f_K5")||{}).value || 0);
-  const v = ledgerUsMv() - k5;
+  const v = info.sum - k5;
   if(!isFinite(v)) return;
   $("f_O5").value = Math.round(v * 100) / 100;
   try { dArmed = true; refreshAuto(); } catch(e) {}
-  $("fillHint").textContent = `O5 ← 台账美股 ${ledgerUsMv().toFixed(2)} − 腾达 K5 ${k5.toFixed(2)}`;
+  $("fillHint").textContent = `O5 ← 台账美股 ${ledgerUsMv().toFixed(2)} − 腾达 K5 ${k5.toFixed(2)}` + (info.missing ? "（仅为已知市值，" + ledgerMissingNote(info.missing) + "）" : "");
   refreshChecks();
 }
 
@@ -2428,8 +2488,27 @@ function runChecks(){
     if(p <= tolMv) return {lvl:"warn", t:`${nm} 差 ${(p*100).toFixed(1)}%（在容差内）`, m:s};
     return {lvl:"fail", t:`${nm} 差 ${(p*100).toFixed(1)}%，对不上`, m:s + " ｜ 可能股数错、漏记交易或抄错市值"};
   };
-  out.push(cmp("港股市值", hkL, hkIn, "HK$"));
-  out.push(cmp("美股+SGOV", usL, usIn, "US$"));
+  const ledgerCheck = (market, nm, a, b, unit) => {
+    const info = ledgerMarketSummary(market);
+    const result = cmp(nm, a, b, unit);
+    if(!info.missing) return result;
+    const note = ledgerMissingNote(info.missing);
+    const fmtVal = x => x.toLocaleString("zh-CN",{maximumFractionDigits:2});
+    return {
+      lvl: result.lvl === "fail" ? "fail" : "warn",
+      t: nm + " 台账不完整（" + info.missing + " 项市值未知）",
+      m: (info.unknown ? unit + "未知 ← 台账" : unit + fmtVal(a) + " ← 台账已知小计")
+         + " ｜ " + unit + fmtVal(b) + " ← 账户 ｜ " + note + "，无法确认勾稽一致"
+    };
+  };
+  out.push(ledgerCheck("hk", "港股市值", hkL, hkIn, "HK$"));
+  out.push(ledgerCheck("us", "美股+SGOV", usL, usIn, "US$"));
+  const cnInfo = ledgerMarketSummary("cn");
+  if(cnInfo.missing){
+    out.push({lvl:"warn", t:"A股台账不完整（" + cnInfo.missing + " 项市值未知）",
+      m:(cnInfo.unknown ? "A股台账市值未知" : "A股台账已知小计 ¥" + cnInfo.sum.toLocaleString("zh-CN",{maximumFractionDigits:2}))
+        + " ｜ " + ledgerMissingNote(cnInfo.missing)});
+  }
 
   const f5=toFiniteNum(i.F5), f6=toFiniteNum(i.F6), f7=toFiniteNum(i.F7);
   if(f5 > 0 && f6 > 0 && f7 > 0){
