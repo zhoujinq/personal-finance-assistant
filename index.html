@@ -1739,7 +1739,74 @@ function initAppStep(){
 const DRAFT_KEY="hajimi_draft_v1", RUN_KEY="hajimi_runs_v1";
 const WIZ_FIELDS = ["f_date","f_date_label","f_note","f_F5","f_F6","f_F7","f_B14","f_B15","f_B16","f_B17","f_J5","f_I6","f_I7","f_H21","f_I22","f_D23","f_D24","f_D25","f_D26","f_I24","f_I25","f_I26","f_I27","f_I28","f_I30","f_I31","f_D32","f_E32","f_C33","f_D34","f_H33","f_I34","f_I36","f_I37","f_I38","f_K3","f_K4","f_K5","f_K6","f_O3","f_O4","f_O5","f_O6"];
 function allFields(){ return WIZ_FIELDS.concat(PRICES.map(([r])=>"p_"+r)); }
+const DRAFT_BACKUP_PREFIX = "hajimi_draft_v1.unreadable.";
+function draftReadable(raw){
+  if(raw == null || raw === "") return true;
+  let d;
+  try{ d = JSON.parse(raw); }catch(e){ return false; }
+  if(!d || typeof d !== "object" || Array.isArray(d)) return false;
+  if(hasOwn(d, "_trades") && d._trades){
+    let parsed = d._trades;
+    if(typeof parsed === "string"){
+      try{ parsed = JSON.parse(parsed); }catch(e){ return false; }
+    }
+    if(!Array.isArray(parsed)) return false;
+  }
+  return true;
+}
+function listDraftBackups(){
+  const keys = [];
+  try{
+    for(let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if(k && k.indexOf(DRAFT_BACKUP_PREFIX) === 0) keys.push(k);
+    }
+  }catch(e){}
+  return keys.sort();
+}
+function backupUnreadableDraft(raw){
+  for(const k of listDraftBackups()){
+    try{ if(localStorage.getItem(k) === raw) return k; }catch(e){ return null; }
+  }
+  const key = DRAFT_BACKUP_PREFIX + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+  try{
+    localStorage.setItem(key, raw);
+    if(localStorage.getItem(key) !== raw) return null;
+    return key;
+  }catch(e){ return null; }
+}
+function showDraftBackupBanner(ok, key){
+  const el = $("draftBanner");
+  if(!el) return;
+  if(!ok){
+    el.innerHTML = `<div class="banner bn-warn">未提交草稿无法读取，且备份失败，已停止覆盖原文。请先下载或复制浏览器里的草稿原文。</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="banner bn-warn">未提交草稿无法读取，原文已备份，没有直接丢掉。<button type="button" class="btn" id="btnDownloadDraftBackup">下载损坏草稿原文</button></div>`;
+  const btn = $("btnDownloadDraftBackup");
+  if(btn) btn.onclick = () => {
+    let text = "";
+    try{ text = localStorage.getItem(key) || ""; }catch(e){ text = ""; }
+    const blob = new Blob([text], {type: "application/json;charset=utf-8"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "hajimi-draft-unreadable-backup.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+}
+function preserveUnreadableDraft(){
+  const raw = safeStorageGet(DRAFT_KEY);
+  if(raw == null || raw === "" || draftReadable(raw)) return true;
+  const key = backupUnreadableDraft(raw);
+  if(!key){ showDraftBackupBanner(false, null); return false; }
+  showDraftBackupBanner(true, key);
+  return true;
+}
 function saveDraft(){
+  if(!preserveUnreadableDraft()) return;
   readTradesFromDom();
   const d={}; allFields().forEach(id=>{ const el=$(id); if(el) d[id]= el.type==="checkbox"?el.checked:el.value; });
   d._trades = JSON.stringify(trades);
@@ -1747,6 +1814,10 @@ function saveDraft(){
 }
 function loadDraft(){
   const raw=safeStorageGet(DRAFT_KEY); if(!raw) return;
+  if(!draftReadable(raw)){
+    preserveUnreadableDraft();
+    return;
+  }
   try{
     const d=JSON.parse(raw);
     if(!d || typeof d !== "object" || Array.isArray(d)) return;
