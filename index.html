@@ -1257,11 +1257,71 @@ function sanitizeIncomeMap(raw){
   });
   return out;
 }
+// v1.4.7：收入记录 / 股数覆盖若整段无法读取，覆盖前先把原文完整备份到独立键；备份失败则不覆盖
+function storedMapReadable(raw){
+  if(raw == null || raw === "") return true;
+  let d;
+  try{ d = JSON.parse(raw); }catch(e){ return false; }
+  return !!d && typeof d === "object" && !Array.isArray(d);
+}
+function backupUnreadableStored(prefix, raw){
+  try{
+    for(let i = 0; i < localStorage.length; i++){
+      const k = localStorage.key(i);
+      if(k && k.indexOf(prefix) === 0 && localStorage.getItem(k) === raw) return k;
+    }
+  }catch(e){ return null; }
+  const key = prefix + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+  try{
+    localStorage.setItem(key, raw);
+    if(localStorage.getItem(key) !== raw) return null;
+    return key;
+  }catch(e){ return null; }
+}
+function showStoredBackupBanner(info, ok, key){
+  let el = $(info.bannerId);
+  if(!el){
+    const anchor = $("runBanner") || $("draftBanner");
+    if(!anchor || !anchor.parentNode) return;
+    el = document.createElement("div");
+    el.id = info.bannerId;
+    anchor.parentNode.insertBefore(el, anchor.nextSibling);
+  }
+  if(!ok){
+    el.innerHTML = `<div class="banner bn-warn">${info.label}无法读取，且备份失败，已停止覆盖原文。请先复制或导出浏览器里保存的${info.label}原文。</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="banner bn-warn">${info.label}无法读取，原文已备份，没有直接丢掉。<button type="button" class="btn" id="${info.buttonId}">下载损坏的${info.label}原文</button></div>`;
+  const btn = $(info.buttonId);
+  if(btn) btn.onclick = () => {
+    let text = "";
+    try{ text = localStorage.getItem(key) || ""; }catch(e){ text = ""; }
+    const blob = new Blob([text], {type: "application/json;charset=utf-8"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = info.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+}
+function preserveUnreadableStored(storageKey, prefix, info){
+  const raw = safeStorageGet(storageKey);
+  if(storedMapReadable(raw)) return true;
+  const key = backupUnreadableStored(prefix, raw);
+  if(!key){ showStoredBackupBanner(info, false, null); return false; }
+  showStoredBackupBanner(info, true, key);
+  return true;
+}
+const INCOME_KEY = "hajimi_income_v1";
+const INCOME_BACKUP_INFO = { bannerId: "incomeBackupBanner", buttonId: "btnDownloadIncomeBackup", label: "收入记录", filename: "hajimi-income-unreadable-backup.json" };
 function incomeMap(){
-  try{ return sanitizeIncomeMap(JSON.parse(safeStorageGet("hajimi_income_v1") || "{}")); }catch(e){ return Object.create(null); }
+  try{ return sanitizeIncomeMap(JSON.parse(safeStorageGet(INCOME_KEY) || "{}")); }catch(e){ return Object.create(null); }
 }
 function saveIncome(k, v){
   if(!/^\d{4}-\d{2}$/.test(String(k || ""))) return;
+  if(!preserveUnreadableStored(INCOME_KEY, INCOME_KEY + ".unreadable.", INCOME_BACKUP_INFO)) return;
   const m = incomeMap();
   const nv = toFiniteNum(v);
   if(nv == null) delete m[k]; else m[k] = nv;
@@ -2228,7 +2288,11 @@ function sanitizeOverrides(raw){
   return out;
 }
 function loadOvr(){ try { V141.overrides = sanitizeOverrides(JSON.parse(safeStorageGet(OVR_KEY) || "{}")); } catch(e){ V141.overrides = Object.create(null); } }
-function saveOvr(){ safeStorageSet(OVR_KEY, JSON.stringify(V141.overrides)); }
+const OVR_BACKUP_INFO = { bannerId: "ovrBackupBanner", buttonId: "btnDownloadOvrBackup", label: "股数覆盖", filename: "hjm-overrides-unreadable-backup.json" };
+function saveOvr(){
+  if(!preserveUnreadableStored(OVR_KEY, OVR_KEY + ".unreadable.", OVR_BACKUP_INFO)) return;
+  safeStorageSet(OVR_KEY, JSON.stringify(V141.overrides));
+}
 loadOvr();
 
 const ID_OF_NAME = {
