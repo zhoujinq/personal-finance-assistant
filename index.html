@@ -770,6 +770,8 @@ function applyQuotes(q){
   if(!q || !Object.keys(q).length) return 0;
   lastQuotes = q;
   try { if(window.__HJM_SYNC_SHARES__) window.__HJM_SYNC_SHARES__(); } catch(e){}
+  // 实时/缓存行情写入后，台账表格也要跟着刷新；否则页面已显示「实时」，账本仍停在先前画出的缓存价
+  try { if(window.__HJM_REFRESH_LEDGER__) window.__HJM_REFRESH_LEDGER__(); } catch(e){}
   let n = 0;
   PRICES.forEach(([ref])=>{ const x = q[QUOTE_MAP[ref]], el = $("p_"+ref);
     if(x && el){ el.value = x.price; n++; } });
@@ -2854,6 +2856,26 @@ try {
     return ref ? v[ref] : v;
   };
   window.__HJM_SYNC_SHARES__();
+  window.__HJM_REFRESH_LEDGER__ = function(){
+    const box = $("ledgerTable");
+    if(!box || !POS) return;
+    const active = document.activeElement;
+    const editingShares = !!(active && active.classList && active.classList.contains("ledgerSh") && box.contains(active));
+    if(editingShares){
+      // 正在改股数时不整表重绘，避免输入框被替换、焦点丢失；现价单元格仍要改成最新行情
+      paintLedgerComputed();
+      const rows = ledgerRows();
+      const byId = new Map(rows.map(r => [String(r.id), r]));
+      box.querySelectorAll("tr[data-id]").forEach(tr => {
+        const row = byId.get(String(tr.dataset.id));
+        const px = tr.querySelector(".ledgerPx");
+        if(row && px) px.textContent = row.px != null ? row.px.toFixed(2) : "未知";
+      });
+    } else if(box.querySelector("table.ledger")) {
+      renderLedger();
+    }
+    refreshChecks();
+  };
   if(Object.keys(lastQuotes).length){ applyQuotes(lastQuotes); refreshAuto(); renderNew(); }
   renderLedger(); mmfGrow(); refreshChecks(); renderHistory();
   window.__HJM_V141__ = { ledgerRows, sharesOf, runChecks, EVENTS, POS, sanitizeOverrides, loadOvr };

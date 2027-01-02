@@ -117,7 +117,8 @@ test("台账回归：缺报价标为未知，与真实零值区分", async t => 
       assert.match(r.totals.us[0], /2 项市值未知，未计入合计/);
       assert.match(r.totals.cn[0], /5 项市值未知，未计入合计/);
       assert.equal(r.totals.cn[1], "未知");
-      assert.equal(r.totals.hk[1], String(Math.round(200 * 90.55 + 500 * 25.92)));
+      const hkKnown = await page.evalJs(`String(Math.round(window.__HJM_V141__.ledgerRows().filter(row => row.market === "hk" && row.mv != null).reduce((sum, row) => sum + row.mv, 0)))`);
+      assert.equal(r.totals.hk[1], hkKnown, "港股已知合计应与当前台账取价一致，而不是固定停在打开时的缓存价");
     });
 
     await t.test("零报价、零持仓显示为零，缺报价不计入小计", async () => {
