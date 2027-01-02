@@ -821,6 +821,14 @@ function applyFx(q){
   if(hkusd && isFinite(hkusd.price) && hkusd.price > 0) set("F7", hkusd.price);
   return n;
 }
+// 报价时间和当前时间均为该市场的当地时间；按日历日期计算实际间隔，不受运行环境时区影响。
+function quoteAgeMinutes(qt, parts){
+  const day = date => {
+    const [year, month, dateOfMonth] = date.split("-").map(Number);
+    return Date.UTC(year, month - 1, dateOfMonth);
+  };
+  return (day(parts.date) - day(qt.date)) / 60000 + parts.minutes - qt.minutes;
+}
 function quoteRecord(code, ref, kind, shares, q, now){
   const x = q ? q[code] : null;
   const market = MARKET_OF(code);
@@ -834,8 +842,7 @@ function quoteRecord(code, ref, kind, shares, q, now){
     const qt = parseQuoteTime(x.time);
     if(!qt){ rec.quote_state = "时间解析失败"; rec.stale = true; }
     else if(st.open){
-      let lag = st.parts.minutes - qt.minutes;
-      if(qt.date !== st.parts.date) lag += (qt.date < st.parts.date ? 1440 : -1440);
+      const lag = quoteAgeMinutes(qt, st.parts);
       if(qt.date !== st.parts.date){
         // v0.9.2b：跨日报价 = 节假日/周末后的最近收盘（marketState 无节假日表，实测 2026 重阳 10/19 港股休市）——4 天内视为有效收盘价
         rec.quote_state = "收盘价";
@@ -846,8 +853,7 @@ function quoteRecord(code, ref, kind, shares, q, now){
     } else {
       rec.quote_state = "收盘价";
       // v0.9.0：休市报价也须来自最近收盘——距 now 超 4 天（覆盖长周末余量）视为过旧
-      let age = st.parts.minutes - qt.minutes;
-      if(qt.date !== st.parts.date) age += (qt.date < st.parts.date ? 1440 : -1440);
+      const age = quoteAgeMinutes(qt, st.parts);
       if(age > 5760){ rec.quote_state = "报价过旧"; rec.stale = true; }
     }
   }
