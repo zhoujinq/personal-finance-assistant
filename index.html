@@ -863,6 +863,27 @@ function buildQuoteMeta(q, mode, fetchedAtBJ, cacheAgeMin){
     if(rec.price != null && ref === "F5") rec.price = +(1 / rec.price).toFixed(6);   // F5 = 1/HKDCNY
     records.push(rec);
   });
+  // v1.4.10：逐标的报价明细补上台账证券（请求已包含它们，但明细原先只列固定代码、ETF 和汇率）。
+  // 按代码去重，保留原有记录；名称优先用行情名称，没有则用台账名称。
+  // 只补当前行情里确实有有效报价的台账证券：缓存里没有台账证券的报价，若按缺标的默认 stale，
+  // 会在缓存兜底时额外要求行情确认。ref 留空，避免快照按 ref 读取无关的现价输入框覆盖价格。
+  const seenCodes = new Set(records.map(r => r.code));
+  const ledgerItems = DATA.POSITIONS && Array.isArray(DATA.POSITIONS.items) ? DATA.POSITIONS.items : [];
+  ledgerItems.forEach(it => {
+    if(!it || typeof it.code !== "string" || it.code.trim() === "") return;
+    const code = it.code;
+    const ledgerName = typeof it.name === "string" ? it.name.trim() : "";
+    if(seenCodes.has(code)){
+      if(ledgerName) records.forEach(r => { if(r.code === code && !r.name) r.name = ledgerName; });
+      return;
+    }
+    const x = q ? q[code] : null;
+    if(!x || !isFinite(x.price) || !(x.price > 0)) return;
+    seenCodes.add(code);
+    const rec = quoteRecord(code, "", "stock", null, q, now);
+    if(!rec.name && ledgerName) rec.name = ledgerName;
+    records.push(rec);
+  });
   return { mode, source: mode === "live" ? QUOTE_SOURCE : (mode === "cache" ? ((Q && Q.source) || "本地缓存") : "人工"),
            fetched_at_bj: fetchedAtBJ || null, freeze_time_bj: floor10BJ(now),
            generated_at_bj: fmtBJSec(now), cache_age_min: (cacheAgeMin == null ? null : Math.round(cacheAgeMin)),
