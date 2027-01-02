@@ -707,6 +707,13 @@ const CUR_OF = {
   f_F5:"HKD÷CNY", f_F6:"USD÷CNY", f_F7:"USD÷HKD",
 };
 const ALL_CODES = Object.values(QUOTE_MAP).concat(Object.values(ETF_MAP).map(x=>x[0])).concat(FX_CODES).concat([NA_STOCK]).concat([SGOV_CODE]);
+function ledgerQuoteCodes(){
+  const items = DATA.POSITIONS && Array.isArray(DATA.POSITIONS.items) ? DATA.POSITIONS.items : [];
+  return [...new Set(items.filter(it => it && typeof it.code === "string" && it.code.trim() !== "").map(it => it.code))];
+}
+function requestQuoteCodes(){
+  return [...new Set(ALL_CODES.concat(ledgerQuoteCodes()))];
+}
 const MARKET_OF = code => code.startsWith("wh") ? "fx" : code.startsWith("hk") ? "hk" : code.startsWith("us") ? "us" : "cn";
 const MARKETS = {
   hk: { label:"港股", tz:"Asia/Shanghai",    sessions:[[570,720],[780,960]] },
@@ -719,6 +726,7 @@ const QUOTE_LAG_MIN = 30;    // 盘中报价落后超过该分钟数 → 标记�
 const FREEZE_STEP_MIN = 10;  // 冻结粒度：最近完整 10 分钟
 
 let lastQuotes = {};
+let appliedQuoteInfo = null;                         // 与 lastQuotes 对应的行情获取信息，供台账显示
 let lastComputed = null;
 let quoteMeta = null;   // {mode, source, fetched_at_bj, freeze_time_bj, cache_age_min, quotes:[14条]}
 const etfDirty = {};
@@ -766,9 +774,13 @@ function parseQt(t){
   });
   return q;
 }
-function applyQuotes(q){
+function applyQuotes(q, info){
   if(!q || !Object.keys(q).length) return 0;
+  const sameQuotes = q === lastQuotes;
   lastQuotes = q;
+  if(info) appliedQuoteInfo = info;
+  else if(Q && q === Q.quotes) appliedQuoteInfo = {mode:"cache", time:Q.fetched_at || null};
+  else if(!sameQuotes) appliedQuoteInfo = null;
   try { if(window.__HJM_SYNC_SHARES__) window.__HJM_SYNC_SHARES__(); } catch(e){}
   // 实时/缓存行情写入后，台账表格也要跟着刷新；否则页面已显示「实时」，账本仍停在先前画出的缓存价
   try { if(window.__HJM_REFRESH_LEDGER__) window.__HJM_REFRESH_LEDGER__(); } catch(e){}
@@ -783,6 +795,12 @@ function applyQuotes(q){
     etfTxt.push(`${(x.name||code).slice(0,10)} ${x.price} × ${shares.toLocaleString("zh-CN")} 股 = ${(x.price*shares).toLocaleString("zh-CN",{maximumFractionDigits:2})}`);
   });
   if(etfTxt.length) $("etfQuoteInfo").textContent = "市值自动 = 现价×股数：" + etfTxt.join(" ｜ ");
+  // 用户只替换持仓时，台账中新证券的行情同样表示获取成功
+  const mapped = new Set(PRICES.map(([ref]) => QUOTE_MAP[ref]).concat(FX_CODES));
+  ledgerQuoteCodes().forEach(code => {
+    const x = q[code];
+    if(!mapped.has(code) && x && isFinite(x.price) && x.price > 0) n++;
+  });
   n += applyFx(q);
   return n;
 }
@@ -891,10 +909,11 @@ async function fetchLive(){
   try{
     if(typeof fetch !== "function") throw new Error("fetch unavailable");
     st.textContent = "行情：获取中…";
-    const r = await fetch("https://qt.gtimg.cn/q=" + ALL_CODES.join(","), {cache:"no-store"});
+    const r = await fetch("https://qt.gtimg.cn/q=" + requestQuoteCodes().join(","), {cache:"no-store"});
     const q = parseQt(new TextDecoder("gbk").decode(await r.arrayBuffer()));
-    if(applyQuotes(q) === 0) throw new Error("empty quotes");
-    quoteMeta = buildQuoteMeta(q, "live", fmtBJSec(nowDate()), null);
+    const fetchedAt = fmtBJSec(nowDate());
+    if(applyQuotes(q, {mode:"live", time:fetchedAt}) === 0) throw new Error("empty quotes");
+    quoteMeta = buildQuoteMeta(q, "live", fetchedAt, null);
     $("quoteAck").checked = false;
     renderQuoteUI(); refreshAuto(); renderNew();
   }catch(e){
@@ -1415,8 +1434,16 @@ function newTradeDelta(market){
     if(t.market !== market) return;
     if(String(t.sell_price || "").trim() !== "") return;        // 已沽出 → 净持仓不变
     const sh = parseFloat(t.shares) || 0;
-    const ref = TRADE_REF[String(t.name).trim()];
-    const q = ref ? quoteByCode(QUOTE_MAP[ref]) : null;
+    const name = String(t.name).trim();
+    const ref = Object.prototype.hasOwnProperty.call(TRADE_REF, name) ? TRADE_REF[name] : null;
+    let q = ref ? quoteByCode(QUOTE_MAP[ref]) : null;
+    if(!ref && DATA.POSITIONS && Array.isArray(DATA.POSITIONS.items)){
+      // 未预设简称时，只按同市场台账中的完整名称、证券代码或 id 匹配
+      const codes = [...new Set(DATA.POSITIONS.items.filter(it => it && it.market === market &&
+        (String(it.name || "").trim() === name || String(it.code || "") === name || String(it.id) === name))
+        .map(it => it.code).filter(Boolean))];
+      if(codes.length === 1) q = quoteByCode(codes[0]);
+    }
     const px = (q && isFinite(q.price) && q.price > 0) ? q.price : (parseFloat(t.buy_price) || 0);
     if(!q) out.unpriced.push(String(t.name).trim());
     out.mv += sh * px;
@@ -2422,6 +2449,26 @@ function ledgerUsSplitHtml(rows){
   return '美股个股 <b>' + fmtPart(stocks) + '</b> ＋ SGOV <b>' + fmtPart(funds) + '</b> ＝ ' + fmtPart(all) + note;
 }
 
+function renderLedgerMeta(){
+  const lm = $("ledgerMeta");
+  if(!lm || !POS) return;
+  const info = appliedQuoteInfo;
+  if(info && info.time){
+    let current = 0, fallback = 0;
+    ledgerRows().forEach(r => {
+      if(r.sh === 0) return;
+      const q = lastQuotes && lastQuotes[r.code];
+      if(q && ledgerPrice(q.price) != null) current++;
+      else if(r.px != null) fallback++;
+    });
+    if(current > 0){
+      lm.textContent = (info.mode === "live" ? "行情获取 " : "缓存行情 ") + info.time
+        + (info.mode === "live" && fallback ? "；" + fallback + " 项使用缓存或持仓价格" : "");
+      return;
+    }
+  }
+  lm.textContent = POS.quote_fetched_at ? "持仓快照行情 " + POS.quote_fetched_at : "";
+}
 function renderLedger(){
   const box = $("ledgerTable");
   if(!box) return;
@@ -2498,7 +2545,7 @@ function renderLedger(){
   const st = $("astat_ledger");
   if(st) st.textContent = `港股 ${hk.length} · 美股 ${us.length} ｜ 基线 ${POS.as_of_date}`;
   const bd = $("ledgerBaseDate"); if(bd) bd.textContent = POS.as_of_date;
-  const lm = $("ledgerMeta"); if(lm) lm.textContent = POS.quote_fetched_at ? `行情 ${POS.quote_fetched_at}` : "";
+  renderLedgerMeta();
 }
 
 function ledgerHkMv(){ return ledgerMarketSummary("hk").sum; }
@@ -2874,6 +2921,7 @@ try {
     } else if(box.querySelector("table.ledger")) {
       renderLedger();
     }
+    renderLedgerMeta();
     refreshChecks();
   };
   if(Object.keys(lastQuotes).length){ applyQuotes(lastQuotes); refreshAuto(); renderNew(); }

@@ -110,8 +110,8 @@ test("台账回归：缺报价标为未知，与真实零值区分", async t => 
   try {
     await page.evalJs("(" + installHelpers.toString() + ")()");
 
-    await t.test("默认演示台账列出各市场未计入的缺报价项目", async () => {
-      const r = await page.evalJs("lq.view()");
+    await t.test("实时行情不可用时，默认演示台账列出各市场未计入的缺报价项目", async () => {
+      const r = await page.evalJs("(async () => { const original = window.fetch; window.fetch = (url, opts) => String(url).includes(\"qt.gtimg.cn\") ? Promise.reject(new Error(\"offline\")) : original(url, opts); try { await fetchLive(); return lq.view(); } finally { window.fetch = original; } })()");
       assert.deepEqual(r.rows["02513"], ["未知", "未知", "—"]);
       assert.match(r.totals.hk[0], /3 项市值未知，未计入合计/);
       assert.match(r.totals.us[0], /2 项市值未知，未计入合计/);

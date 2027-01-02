@@ -1,7 +1,7 @@
 // 自动生成的演示数据（虚构）。数字由脚本产生，不来自任何真实账户。
 const DATA = {
  "GENERATED_AT": "2026-11-21",
- "app_version": "1.4.8",
+ "app_version": "1.4.9",
  "build_id": "B20261121-221359-5c74531c",
  "built_at": "2026-11-21 22:13:59",
  "SNAPSHOT": {
